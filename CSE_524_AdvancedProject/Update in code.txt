@@ -1,0 +1,52 @@
+EXPLANATIONS:
+VIDEO ANALYSED: https://www.youtube.com/watch?v=WSx2gqeEyLE
+
+**Top stats row**
+- **4:32** — the video is 4 minutes and 32 seconds long
+- **8** — the pipeline detected 8 laughter events in the audience
+- **00:26** — the biggest/loudest laugh happened at the 26-second mark
+- **35** — the overall "comedy score" out of 100 (based on laugh density, intensity, and duration)
+
+**The timeline** — the waveform-style chart showing where in the show laughs occurred and how intense they were
+
+**The heatmap** — the colored grid at the bottom, each cell = a chunk of the show, darker = more laughter in that segment
+
+---
+
+**A few things to note:**
+
+1. **Only 8 laughs detected** is quite low for a full standup set — this is likely because the `LAUGH_THRESH = 0.25` in `analysis.py` is set too conservatively. You can lower it to catch more:
+   ```python
+   laugh_threshold: float = 0.15  # in the analyze() call
+   ```
+
+2. The **00:09 peak** seems very early — worth checking if the video URL you used starts with applause/intro noise rather than the actual set.
+
+3. The **47 comedy score** is a baseline — it'll be more meaningful once you run multiple videos and compare them against each other.
+
+##############################################################################################################################################################################################
+
+UPDATE: 04/17/26
+
+
+### `dashboard.html`
+1. **Vertical jitter attempt** — replaced the overlaid heatmap chart with a banded version (each part in its own Y-axis band). 
+2. **Noise-based separation** — added `addNoise()` using `Math.sin` with per-part phase offsets (`NOISE = 0.018`) so overlapping lines wiggle differently and stay visually separable
+3. **Noise bumped** — increased from `0.018` → `0.035` for more visible separation
+4. **Heatmap tooltip — spoken words** — replaced intensity-only tooltip with `heatmap_texts` lookup, showing what the comedian actually said at each bin (e.g. *"Part 1: 3 people wearing a hat..."*)
+5. **Two-tab layout** — full dashboard restructured into **Video 1** / **Video 2** tabs, each with independent winner banner, bar chart, heatmap chart, and segment accordion cards using `-1`/`-2` suffixed IDs. All chart instances stored per-tab so switching never destroys results.
+
+### `analysis.py`
+6. **`heatmap_texts` field** — added `heatmap_texts: List[str]` to `PerformanceStats` dataclass
+7. **`build_heatmap_texts()` function** — new function that maps each of the 20 heatmap bins to the Whisper transcript words spoken during that time window (uses `seg_df` timestamps, truncates to 120 chars)
+8. **Wired into pipeline** — called `build_heatmap_texts()` alongside `build_heatmap()` and passed result into `PerformanceStats`
+
+### `analyze_segments.py`
+9. **Imported `build_heatmap_texts`** — added to imports from `analysis.py`
+10. **`heatmap_texts` in `SegmentResult`** — added field to the separate `SegmentResult` dataclass (this was the root cause of the tooltip showing intensity instead of words — `SegmentResult` is independent of `PerformanceStats`)
+11. **Built per-segment texts** — slices `seg_df` to each segment's time window, shifts timestamps to 0-based, calls `build_heatmap_texts` with 10 bins to match the segment heatmap
+12. **Passed into constructor** — `heatmap_texts=heatmap_texts` added to `SegmentResult(...)` call
+
+### `app.py`
+13. **Video 2 config** — added `VIDEO2_URL` and `VIDEO2_SEGMENTS` with your exact timestamps (01:22–02:13, 02:14–02:54, etc. converted to seconds)
+14. **`/api/analyze/segments/video2` endpoint** — new `GET` route that runs the full segment pipeline on Video 2 with its own cache directory (`/tmp/laughlab_video2`)
