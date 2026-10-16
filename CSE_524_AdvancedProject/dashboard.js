@@ -2,10 +2,10 @@ const API_BASE = (window.location.hostname==="localhost"||window.location.hostna
   ? `${window.location.protocol}//${window.location.host}`
   : "http://localhost:8000";
 
-const charts = { 1:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 2:{compare:null,heatmap:null,segs:{},gestureSegs:{}} };
+const charts = { 1:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 2:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 3:{compare:null,heatmap:null,segs:{},gestureSegs:{}} };
 let gestureChart = null;
-const segmentPunchlines = { 1:[], 2:[] };
-const punchlineCharts = { 1:null, 2:null };
+const segmentPunchlines = { 1:[], 2:[], 3:[] };
+const punchlineCharts = { 1:null, 2:null, 3:null };
 const PART_COLORS = ["#f5e642","#ff6b35","#4fffb0","#a78bfa","#ef4444","#fbbf24","#3b82f6"];
 
 const DEFAULTS = {
@@ -22,6 +22,13 @@ const DEFAULTS = {
     {label:"Part 3",start_s:175,end_s:215},
     {label:"Part 4",start_s:216,end_s:272},
     {label:"Part 5",start_s:273,end_s:320},
+  ],
+  3:[
+    {label:"Cleveland 1", start_s:31,  end_s:206},
+    {label:"Lorain OH",   start_s:206, end_s:547},
+    {label:"Nashville",   start_s:547, end_s:950},
+    {label:"Pittsburgh",  start_s:950, end_s:1141},
+    {label:"Cleveland 2", start_s:1141,end_s:1383},
   ]
 };
 
@@ -64,7 +71,7 @@ function switchTab(n) {
   document.getElementById(`tab-btn-${n}`).classList.add("active");
 }
 
-window.addEventListener("DOMContentLoaded",()=>{ buildDefaultRows(1); buildDefaultRows(2); runAnalysis(1); loadGestureData(); });
+window.addEventListener("DOMContentLoaded",()=>{ buildDefaultRows(1); buildDefaultRows(2); buildDefaultRows(3); runAnalysis(1); loadGestureData(); });
 
 // ── Analysis fetch ───────────────────────────────────────────────────────────
 
@@ -80,7 +87,7 @@ async function runAnalysis(vid) {
   document.getElementById(`analyze-btn-${vid}`).disabled=true;
 
   try {
-    const url=customUrl||(vid===2?"https://www.youtube.com/watch?v=faNCfJL9008":"https://www.youtube.com/watch?v=WSx2gqeEyLE");
+    const url=customUrl||(vid===3?"https://www.youtube.com/watch?v=q1GGUSgRvlk":vid===2?"https://www.youtube.com/watch?v=faNCfJL9008":"https://www.youtube.com/watch?v=WSx2gqeEyLE");
     const form=new FormData(); form.append("url",url); form.append("segments",JSON.stringify(segs));
     const resp=await fetch(`${API_BASE}/api/analyze/full`,{method:"POST",body:form});
     if(!resp.ok) throw new Error(`Server error ${resp.status}: ${await resp.text()}`);
@@ -262,7 +269,7 @@ function renderEventsTable(vid,i,events,punchlines,start_s=0) {
 async function loadPunchlineData(vid) {
   const statusEl=document.getElementById(`punchline-status-${vid}`);
   try {
-    const ep=vid===2?"/api/punchlines/video2":"/api/punchlines/video1";
+    const ep=vid===3?"/api/punchlines/video3":vid===2?"/api/punchlines/video2":"/api/punchlines/video1";
     const resp=await fetch(`${API_BASE}${ep}`);
     if(!resp.ok){statusEl.textContent="ℹ️ Punchline data not available — run analysis first.";return;}
     const data=await resp.json(); const pa=data.punchline_analysis||[];

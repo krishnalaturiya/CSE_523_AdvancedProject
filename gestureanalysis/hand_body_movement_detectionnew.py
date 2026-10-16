@@ -27,7 +27,7 @@ import cv2
 import mediapipe as mp
 import numpy as np
 
-from mediapipe.solutions import hands, pose
+from mediapipe.python.solutions import hands, pose
 
 logging.basicConfig(
     level=logging.INFO,
