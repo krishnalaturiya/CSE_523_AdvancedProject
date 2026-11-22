@@ -13,7 +13,7 @@ if sys.platform == "win32":
 
 from dataclasses import asdict
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 import asyncio
@@ -21,6 +21,9 @@ import logging
 import os
 import json
 import tempfile
+import math
+import hashlib
+import re
 
 from analysis import analyze
 from analyze_segments import analyze_video_segments, download_video_file
@@ -74,6 +77,12 @@ GESTURE_DIR     = os.path.normpath(os.path.join(_HERE, "..", "gestureanalysis"))
 GESTURE_PYTHON  = os.path.join(GESTURE_DIR, "mediapipe_env", "Scripts", "python.exe")
 GESTURE_SCRIPT  = os.path.join(GESTURE_DIR, "hand_body_movement_detectionnew.py")
 GESTURE_RESULTS = os.path.join(GESTURE_DIR, "results.json")
+GESTURE_CACHE_DIR = os.environ.get('LAUGHLAB_GESTURE_CACHE_DIR', os.path.join(GESTURE_DIR, 'cache'))
+sys.path.insert(0, GESTURE_DIR)
+from gesture_cache import PIPELINE_VERSION, read_cache, segment_view, write_json_atomic
+from gesture_cache import read_evidence
+from gesture_evidence import frame_image
+FRAME_EXTRACTION_LIMIT = asyncio.Semaphore(2)
 
 log.info("=== PATH CHECK ===")
 log.info(f"  GESTURE_DIR     exists={os.path.isdir(GESTURE_DIR)}    : {GESTURE_DIR}")
@@ -83,8 +92,15 @@ log.info(f"  GESTURE_RESULTS exists={os.path.isfile(GESTURE_RESULTS)}: {GESTURE_
 log.info("===================")
 
 
-async def _run_gesture(url: str, segs: list, video_path: str = None) -> dict:
+async def _run_gesture(url: str, segs: list, video_path: str = None, force: bool = False) -> dict:
     """Run the gesture pipeline in a subprocess and return parsed results.json."""
+    ranges_view = [(float(s['start_s']), float(s['end_s'])) for s in segs]
+    cached = None if force else read_cache(GESTURE_CACHE_DIR, url, video_path)
+    if cached is not None:
+        log.info('[GESTURE] Reusing full-video timeline; slicing %d segments', len(segs))
+        result = segment_view(cached, ranges_view)
+        write_json_atomic(GESTURE_RESULTS, result)
+        return result
     import sys as _sys
     import platform as _platform
     import threading as _threading
@@ -146,11 +162,13 @@ async def _run_gesture(url: str, segs: list, video_path: str = None) -> dict:
         log.error(f"[GESTURE]   traceback:\n{_tb.format_exc()}")
 
     # ── Build command ────────────────────────────────────────────────────────
-    ranges = [f"{int(s['start_s'])}-{int(s['end_s'])}" for s in segs]
+    ranges = [f"{float(s['start_s'])}-{float(s['end_s'])}" for s in segs]
     log.info(f"[GESTURE] URL   : {url}")
     log.info(f"[GESTURE] Ranges: {ranges}")
 
-    cmd = [GESTURE_PYTHON, GESTURE_SCRIPT, url, *ranges, "--output", GESTURE_RESULTS]
+    cmd = [GESTURE_PYTHON, GESTURE_SCRIPT, url, *ranges, "--output", GESTURE_RESULTS, "--cache-dir", GESTURE_CACHE_DIR]
+    if force:
+        cmd.append("--force-reanalyze")
     if video_path and os.path.isfile(video_path):
         cmd.extend(["--video-file", video_path])
         log.info(f"[GESTURE] Using pre-downloaded video: {video_path}")
@@ -183,13 +201,13 @@ async def _run_gesture(url: str, segs: list, video_path: str = None) -> dict:
         )
 
     # ── Wait for completion ──────────────────────────────────────────────────
-    log.info(f"[GESTURE] Waiting for PID={proc.pid} (timeout=1200s) ...")
+    log.info(f"[GESTURE] Waiting for PID={proc.pid} (timeout=3600s) ...")
     try:
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=1200)
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=3600)
     except asyncio.TimeoutError:
         proc.kill()
-        log.error("[GESTURE] Subprocess timed out after 20 min")
-        raise RuntimeError("Gesture analysis timed out (20-min limit).")
+        log.error("[GESTURE] Subprocess timed out after 60 min")
+        raise RuntimeError("Gesture analysis timed out (60-min limit).")
 
     stdout_text = stdout.decode("utf-8", errors="replace").strip()
     stderr_text = stderr.decode("utf-8", errors="replace").strip()
@@ -215,16 +233,10 @@ async def _run_gesture(url: str, segs: list, video_path: str = None) -> dict:
         raw = json.load(f)
     log.info(f"[GESTURE] Raw JSON top-level keys: {list(raw.keys())}")
 
-    if "segments" in raw and "per_second_metrics" not in raw:
-        log.info("[GESTURE] Normalizing format: segments.*.seconds → per_second_metrics.*")
-        data = {
-            "per_second_metrics": {
-                seg_key: seg_val["seconds"]
-                for seg_key, seg_val in raw["segments"].items()
-            }
-        }
-    else:
-        data = raw
+    full = read_cache(GESTURE_CACHE_DIR, url, video_path)
+    if full is None:
+        raise RuntimeError('Gesture subprocess did not produce a valid full-video cache.')
+    data = segment_view(full, ranges_view)
 
     seg_count = len(data.get("per_second_metrics", {}))
     log.info(f"[GESTURE] Done — {seg_count} segment(s) in per_second_metrics")
@@ -233,15 +245,22 @@ async def _run_gesture(url: str, segs: list, video_path: str = None) -> dict:
 
 @app.get("/")
 def serve_dashboard():
-    return FileResponse("dashboard.html")
+    with open(os.path.join(_HERE, 'dashboard.html'), encoding='utf-8') as stream:
+        html = stream.read()
+    for asset in ('dashboard.css', 'dashboard.js', 'gesture-visuals.js'):
+        with open(os.path.join(_HERE, asset), 'rb') as stream:
+            version = hashlib.sha256(stream.read()).hexdigest()[:12]
+        html = re.sub(r'(?<=")' + re.escape(asset) + r'(?:\?[^\"]*)?(?=")',
+                      lambda match: f'{asset}?v={version}', html)
+    return HTMLResponse(html, headers={'Cache-Control': 'no-store'})
 
 @app.get("/dashboard.css")
 def serve_css():
-    return FileResponse("dashboard.css", media_type="text/css")
+    return FileResponse(os.path.join(_HERE, 'dashboard.css'), media_type="text/css", headers={'Cache-Control': 'no-cache'})
 
 @app.get("/dashboard.js")
 def serve_js():
-    return FileResponse("dashboard.js", media_type="application/javascript")
+    return FileResponse(os.path.join(_HERE, 'dashboard.js'), media_type="application/javascript", headers={'Cache-Control': 'no-cache'})
 
 @app.get("/api/analyze/default")
 async def analyze_default():
@@ -291,7 +310,7 @@ async def analyze_segments_custom(url: str = Form(...), segments: str = Form(...
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/api/analyze/full")
-async def analyze_full(url: str = Form(...), segments: str = Form(...)):
+async def analyze_full(url: str = Form(...), segments: str = Form(...), force_gesture: bool = Form(False)):
     """Run audio + gesture analysis concurrently; return merged results."""
     log.info("=== /api/analyze/full called ===")
     log.info(f"  URL     : {url}")
@@ -304,6 +323,16 @@ async def analyze_full(url: str = Form(...), segments: str = Form(...)):
         raise HTTPException(status_code=400, detail="segments must be valid JSON.")
     if not segs:
         raise HTTPException(status_code=400, detail="No segments provided.")
+
+    try:
+        for seg in segs:
+            start, end = float(seg['start_s']), float(seg['end_s'])
+            if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start:
+                raise ValueError('Invalid range')
+            if 'label' not in seg:
+                raise ValueError('Missing label')
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=400, detail='Segments must have a label and finite nonnegative start/end times with end > start.') from exc
 
     log.info(f"  Parsed {len(segs)} segment(s): {[s['label'] for s in segs]}")
 
@@ -328,7 +357,7 @@ async def analyze_full(url: str = Form(...), segments: str = Form(...)):
     )
 
     log.info("[GESTURE] Starting gesture analysis...")
-    gesture_task = _run_gesture(url, segs, video_path=shared_video)
+    gesture_task = _run_gesture(url, segs, video_path=shared_video, force=force_gesture)
 
     log.info("Waiting for both tasks to complete...")
     audio_result, gesture_result = await asyncio.gather(
@@ -416,21 +445,62 @@ async def serve_clip(filename: str):
 
 
 @app.get("/api/gesture/results")
-async def get_gesture_results():
-    results_path = os.path.normpath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gestureanalysis", "results.json")
-    )
-    if not os.path.exists(results_path):
-        raise HTTPException(
-            status_code=404,
-            detail="gestureanalysis/results.json not found — run the gesture pipeline first."
-        )
-    with open(results_path, "r", encoding="utf-8") as f:
-        return JSONResponse(content=json.load(f))
+async def get_gesture_results(url: str = None, segments: str = None):
+    """Return this video's complete cached timeline and requested segment views."""
+    if url:
+        full = read_cache(GESTURE_CACHE_DIR, url)
+        if full is None:
+            raise HTTPException(status_code=404, detail='No current full-video gesture cache for this URL. Run Analyze first.')
+        try:
+            requested = json.loads(segments) if segments else []
+            ranges = [(float(s['start_s']), float(s['end_s'])) for s in requested]
+            return JSONResponse(segment_view(full, ranges))
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(status_code=400, detail='Invalid gesture segment ranges.') from exc
+    # Keep the legacy no-URL endpoint available for the debug dashboard.
+    if not os.path.isfile(GESTURE_RESULTS):
+        raise HTTPException(status_code=404, detail='Run gesture analysis first.')
+    with open(GESTURE_RESULTS, 'r', encoding='utf-8') as stream:
+        latest = json.load(stream)
+    if latest.get('metadata', {}).get('pipeline_version') != PIPELINE_VERSION:
+        raise HTTPException(status_code=404, detail='Legacy gesture results need full-video reanalysis.')
+    return JSONResponse(latest)
 
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "LaughLab", "default_video": DEFAULT_VIDEO_URL}
+
+
+@app.get('/api/gesture/evidence')
+async def get_frame_evidence(url: str, second: int):
+    try:
+        full, evidence = await asyncio.to_thread(read_evidence, GESTURE_CACHE_DIR, url, second)
+        return JSONResponse(dict(evidence, summary=full['full_timeline'][second],
+                                 generation=full['metadata']['evidence_generation']))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get('/gesture-visuals.js')
+async def serve_gesture_visuals():
+    return FileResponse(os.path.join(_HERE, 'gesture-visuals.js'), media_type='application/javascript', headers={'Cache-Control': 'no-cache'})
+
+
+@app.get('/api/gesture/frame')
+async def get_frame_image(url: str, frame: int, generation: str):
+    try:
+        async with FRAME_EXTRACTION_LIMIT:
+            path = await asyncio.to_thread(frame_image, GESTURE_CACHE_DIR, url, frame, generation)
+        return FileResponse(path, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=86400'})
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        log.exception('Frame extraction failed')
+        raise HTTPException(status_code=500, detail='Could not extract the video frame.') from exc
 
 if __name__ == "__main__":
     # reload=False is required on Windows — reload=True forces SelectorEventLoop

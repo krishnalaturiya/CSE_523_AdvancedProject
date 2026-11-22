@@ -222,3 +222,35 @@ tr:hover td { background:var(--surface2); }
   color: var(--muted); font-size: 0.9rem;
   transition: transform 0.2s; margin-left: 8px;
 }
+/* Selectable gesture charts and frame evidence panels. */
+.gesture-overview-card { padding:20px; border:1px solid var(--border); background:var(--surface); border-radius:4px; }
+.gesture-controls { display:flex; gap:8px; margin-bottom:14px; }
+.gesture-controls button { padding:6px 12px; border:1px solid var(--border); border-radius:3px; background:var(--surface2); color:var(--text); cursor:pointer; }
+.gesture-metric-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px; }
+.gesture-metric-options label { display:flex; align-items:center; gap:8px; font-size:0.78rem; color:var(--text); cursor:pointer; }
+.gesture-metric-options input { accent-color:var(--accent); width:16px; height:16px; }
+.gesture-color { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+.gesture-overview-note { margin:16px 0; font-size:0.75rem; line-height:1.5; color:var(--muted); }
+.gesture-segment-legend { display:flex; flex-wrap:wrap; gap:16px; margin-bottom:12px; color:var(--muted); font-size:0.75rem; }
+.gesture-segment-legend span { display:flex; align-items:center; gap:6px; }
+.gesture-overview-chart { position:relative; height:460px; }
+@media(max-width:600px) { .gesture-overview-card { padding:12px; } .gesture-overview-chart { height:340px; } }
+
+.gesture-reprocess { display:block; margin:12px 0; color:var(--muted); font-size:0.78rem; }
+.gesture-metrics-grid { display:block; }
+.gesture-inspector { min-width:0; }
+.gesture-inspector .gesture-metric-options { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
+.gesture-segment-chart { position:relative; height:320px; margin:16px 0; }
+.gesture-evidence { border:1px solid var(--border); padding:14px; background:var(--surface); }
+.gesture-evidence [data-values] { font-size:0.8rem; line-height:1.7; margin-bottom:12px; }
+.gesture-evidence [data-load] { color:var(--muted); font-size:0.75rem; align-self:center; }
+.gesture-frame-pair { display:flex; flex-wrap:wrap; gap:12px; }
+.gesture-frame-pair figure { margin:0; flex:1 1 240px; min-width:0; }
+.gesture-frame-pair canvas { width:100%; display:block; background:#080808; }
+.gesture-frame-pair canvas:not([width]) { display:none; }
+.gesture-frame-pair figcaption { color:var(--muted); font-size:0.72rem; padding-top:6px; }
+.gesture-frame-pair [hidden], .gesture-frame-controls[hidden] { display:none; }
+.gesture-frame-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:14px; }
+.gesture-frame-controls input { flex:1; min-width:100px; accent-color:var(--accent); }
+.gesture-frame-controls button { padding:6px 10px; border:1px solid var(--border); background:var(--surface2); color:var(--text); cursor:pointer; }
+@media(max-width:600px) { .gesture-segment-chart { height:260px; } .gesture-evidence { padding:10px; } }

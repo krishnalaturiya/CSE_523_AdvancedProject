@@ -22,12 +22,16 @@ import os
 import subprocess
 import sys
 import tempfile
+import uuid
+import shutil
+from pathlib import Path
 
 import cv2
 import mediapipe as mp
 import numpy as np
 
-from mediapipe.solutions import hands, pose
+from mediapipe.python.solutions import hands, pose
+from gesture_cache import PIPELINE_VERSION, METRICS, cache_path, read_cache, segment_view, source_signature, write_json_atomic, evidence_directory
 
 logging.basicConfig(
     level=logging.INFO,
@@ -225,11 +229,17 @@ def download_youtube(url: str, output_dir: str) -> str:
     return lines[-1]
 
 
+def serialize_landmarks(landmarks):
+    return [{'x': point.x, 'y': point.y, 'z': point.z,
+             'visibility': getattr(point, 'visibility', None)} for point in landmarks.landmark]
+
+
 def analyze_segment_full(
     video_path: str,
     start_sec: float,
     end_sec: float,
     segment_label: str,
+    evidence_dir=None,
 ) -> list:
     """Analyze a video segment and return per-second metrics."""
     log.info(f"analyze_segment_full: {segment_label} [{start_sec}s – {end_sec}s]")
@@ -246,122 +256,213 @@ def analyze_segment_full(
         log.warning("FPS undetectable, defaulting to 25.0")
 
     results_per_second = []
+    prev_body_metrics = None
+    prev_hand_distance = None
+    previous_record = None
+    cap.set(cv2.CAP_PROP_POS_FRAMES, int(start_sec * fps))
 
-    with _build_hands_detector() as hand_detector, _build_pose_detector() as pose_detector:
-        log.info("MediaPipe detectors initialised")
-        current_second = int(start_sec)
+    try:
+        with _build_hands_detector() as hand_detector, _build_pose_detector() as pose_detector:
+            log.info("MediaPipe detectors initialised")
+            current_second = int(start_sec)
 
-        while current_second < int(end_sec):
-            sec_start = current_second
-            frame_start = int(sec_start * fps)
-            frame_end = int(min(current_second + 1, end_sec) * fps)
+            while current_second < math.ceil(end_sec):
+                sec_start = current_second
+                frame_start = math.ceil(sec_start * fps)
+                frame_end = min(total_frames, math.ceil(min(end_sec, current_second + 1) * fps))
 
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_start)
 
-            frame_body_metrics_list = []
-            frame_hand_metrics_list = []
-            max_hands_seen = 0
-            prev_body_metrics = None
-            prev_hand_distance = None
+                frame_body_metrics_list = []
+                frame_hand_metrics_list = []
+                max_hands_seen = 0
+                frames_processed = 0
+                evidence_frames = []
+                previous_second_frame = previous_record
 
-            for _ in range(frame_end - frame_start):
-                ret, frame = cap.read()
-                if not ret:
-                    break
+                for _ in range(frame_end - frame_start):
+                    ret, frame = cap.read()
+                    if not ret:
+                        cap.release()
+                        raise RuntimeError(f"Unexpected end of video at second {sec_start}; incomplete results will not be cached.")
+                    frames_processed += 1
 
-                h, w = frame.shape[:2]
-                preprocessed = preprocess_frame(frame)
-                rgb = cv2.cvtColor(preprocessed, cv2.COLOR_BGR2RGB)
-                pose_result = pose_detector.process(rgb)
+                    h, w = frame.shape[:2]
+                    preprocessed = preprocess_frame(frame)
+                    record = None
+                    if evidence_dir is not None:
+                        record = {'frame_index': frame_start + frames_processed - 1,
+                                  'timestamp_s': (frame_start + frames_processed - 1) / fps,
+                                  'width': w, 'height': h, 'pose': [], 'hands': [],
+                                  'hand_crop_pixels': None,
+                                  'preprocess_crop_pixels': [(w-int(w/1.3))//2, (h-int(h/1.3))//2, int(w/1.3), int(h/1.3)],
+                                  'metrics': dict.fromkeys(METRICS),
+                                  'body_previous_frame': previous_record['frame_index'] if previous_record and prev_body_metrics is not None else None,
+                                  'hand_previous_frame': previous_record['frame_index'] if previous_record and prev_hand_distance is not None else None}
+                        record['metrics']['hands_detected'] = 0
+                        evidence_frames.append(record)
+                        previous_record = record
+                    rgb = cv2.cvtColor(preprocessed, cv2.COLOR_BGR2RGB)
+                    pose_result = pose_detector.process(rgb)
+                    if record is not None and pose_result.pose_landmarks:
+                        record['pose'] = serialize_landmarks(pose_result.pose_landmarks)
 
-                if not pose_result.pose_landmarks:
-                    continue
+                    if not pose_result.pose_landmarks:
+                        prev_body_metrics = None
+                        prev_hand_distance = None
+                        continue
 
-                body_bbox = get_body_bounding_box(pose_result.pose_landmarks, h, w, margin=0.3)
-                if not body_bbox:
-                    continue
+                    body_bbox = get_body_bounding_box(pose_result.pose_landmarks, h, w, margin=0.3)
+                    if not body_bbox:
+                        prev_body_metrics = None
+                        prev_hand_distance = None
+                        continue
 
-                body_metrics = compute_body_metrics(pose_result.pose_landmarks)
-                if body_metrics:
-                    if prev_body_metrics:
-                        body_metrics['arm_velocity'] = float(
-                            abs(body_metrics['avg_elbow_distance'] -
-                                prev_body_metrics['avg_elbow_distance']) * fps
-                        )
-                        body_metrics['body_center_velocity'] = float(
-                            _euclidean(body_metrics['body_center'],
-                                       prev_body_metrics['body_center']) * fps
-                        )
-                    frame_body_metrics_list.append(body_metrics)
-                    prev_body_metrics = body_metrics
-
-                cropped = crop_frame_to_bbox(preprocessed, body_bbox)
-                if cropped.size > 0:
-                    hand_result = hand_detector.process(cv2.cvtColor(cropped, cv2.COLOR_BGR2RGB))
-                    if hand_result.multi_hand_landmarks:
-                        max_hands_seen = max(max_hands_seen, len(hand_result.multi_hand_landmarks))
-                        
-                        # Compute hand metrics
-                        hand_metrics = compute_hand_metrics(hand_result.multi_hand_landmarks)
-                        
-                        # Compute hand velocity
-                        if prev_hand_distance is not None:
-                            hand_metrics['hand_velocity'] = float(
-                                abs(hand_metrics['hand_distance'] - prev_hand_distance) * fps
+                    body_metrics = compute_body_metrics(pose_result.pose_landmarks)
+                    if body_metrics:
+                        if prev_body_metrics:
+                            body_metrics['arm_velocity'] = float(
+                                abs(body_metrics['avg_elbow_distance'] -
+                                    prev_body_metrics['avg_elbow_distance']) * fps
                             )
+                            body_metrics['body_center_velocity'] = float(
+                                _euclidean(body_metrics['body_center'],
+                                           prev_body_metrics['body_center']) * fps
+                            )
+                        frame_body_metrics_list.append(body_metrics)
+                        prev_body_metrics = body_metrics
+                        if record is not None:
+                            record['metrics'].update({key: body_metrics[key] for key in METRICS if key in body_metrics and key not in ('hand_distance', 'hand_velocity', 'hands_detected')})
+
+                    cropped = crop_frame_to_bbox(preprocessed, body_bbox)
+                    if record is not None:
+                        x1, y1 = int(body_bbox[0]*w), int(body_bbox[1]*h)
+                        record['hand_crop_pixels'] = [x1, y1, int(body_bbox[2]*w)-x1, int(body_bbox[3]*h)-y1]
+                    if cropped.size > 0:
+                        hand_result = hand_detector.process(cv2.cvtColor(cropped, cv2.COLOR_BGR2RGB))
+                        if hand_result.multi_hand_landmarks:
+                            if record is not None:
+                                record['hands'] = [serialize_landmarks(hand) for hand in hand_result.multi_hand_landmarks]
+                                record['metrics']['hands_detected'] = len(record['hands'])
+                            max_hands_seen = max(max_hands_seen, len(hand_result.multi_hand_landmarks))
                         
-                        frame_hand_metrics_list.append(hand_metrics)
-                        prev_hand_distance = hand_metrics['hand_distance']
+                            # Compute hand metrics
+                            hand_metrics = compute_hand_metrics(hand_result.multi_hand_landmarks)
+                        
+                            # Compute hand velocity
+                            if prev_hand_distance is not None:
+                                hand_metrics['hand_velocity'] = float(
+                                    abs(hand_metrics['hand_distance'] - prev_hand_distance) * fps
+                                )
+                        
+                            frame_hand_metrics_list.append(hand_metrics)
+                            prev_hand_distance = hand_metrics['hand_distance']
+                            if record is not None:
+                                record['metrics'].update(hand_metrics)
+                        else:
+                            prev_hand_distance = None
+                    else:
+                        prev_hand_distance = None
 
-            # Aggregate metrics for this second
-            if frame_body_metrics_list:
-                avg_metrics = {
-                    k: float(np.mean([m[k] for m in frame_body_metrics_list]))
-                    for k in [
-                        'shoulder_width', 'shoulder_height_diff', 'hip_width',
-                        'torso_tilt', 'avg_elbow_distance', 'avg_arm_height',
-                        'arm_spread', 'arm_velocity', 'body_center_velocity',
-                    ]
-                }
-            else:
-                avg_metrics = {
-                    k: 0.0 for k in [
-                        'shoulder_width', 'shoulder_height_diff', 'hip_width',
-                        'torso_tilt', 'avg_elbow_distance', 'avg_arm_height',
-                        'arm_spread', 'arm_velocity', 'body_center_velocity',
-                    ]
-                }
+                if evidence_dir is not None:
+                    write_json_atomic(Path(evidence_dir) / f'{sec_start}.json',
+                                      {'second': sec_start, 'frames': evidence_frames, 'previous_frame': previous_second_frame})
+
+                # Aggregate metrics for this second
+                if frame_body_metrics_list:
+                    avg_metrics = {
+                        k: float(np.mean([m[k] for m in frame_body_metrics_list]))
+                        for k in [
+                            'shoulder_width', 'shoulder_height_diff', 'hip_width',
+                            'torso_tilt', 'avg_elbow_distance', 'avg_arm_height',
+                            'arm_spread', 'arm_velocity', 'body_center_velocity',
+                        ]
+                    }
+                else:
+                    avg_metrics = {
+                        k: None for k in [
+                            'shoulder_width', 'shoulder_height_diff', 'hip_width',
+                            'torso_tilt', 'avg_elbow_distance', 'avg_arm_height',
+                            'arm_spread', 'arm_velocity', 'body_center_velocity',
+                        ]
+                    }
             
-            # Aggregate hand metrics
-            if frame_hand_metrics_list:
-                hand_avg_metrics = {
-                    'hand_distance': float(np.mean([m['hand_distance'] for m in frame_hand_metrics_list])),
-                    'hand_velocity': float(np.mean([m['hand_velocity'] for m in frame_hand_metrics_list])),
-                }
-            else:
-                hand_avg_metrics = {
-                    'hand_distance': 0.0,
-                    'hand_velocity': 0.0,
-                }
+                # Aggregate hand metrics
+                if frame_hand_metrics_list:
+                    hand_avg_metrics = {
+                        'hand_distance': float(np.mean([m['hand_distance'] for m in frame_hand_metrics_list])),
+                        'hand_velocity': float(np.mean([m['hand_velocity'] for m in frame_hand_metrics_list])),
+                    }
+                else:
+                    hand_avg_metrics = {
+                        'hand_distance': None,
+                        'hand_velocity': None,
+                    }
 
-            results_per_second.append({
-                'second': sec_start,
-                'hands_detected': max_hands_seen,
-                **avg_metrics,
-                **hand_avg_metrics,
-            })
-            log.info(
-                f"  s={sec_start}: pose_frames={len(frame_body_metrics_list)} "
-                f"hands={max_hands_seen} "
-                f"arm_vel={avg_metrics['arm_velocity']:.3f} "
-                f"arm_spread={avg_metrics['arm_spread']:.3f}"
-            )
-            current_second += 1
+                results_per_second.append({
+                    'second': sec_start,
+                    'hands_detected': max_hands_seen,
+                    'pose_detected': bool(frame_body_metrics_list),
+                    'frames_processed': frames_processed,
+                    'pose_frames': len(frame_body_metrics_list),
+                    'hand_frames': len(frame_hand_metrics_list),
+                    **avg_metrics,
+                    **hand_avg_metrics,
+                })
+                log.info(
+                    f"  s={sec_start}: pose_frames={len(frame_body_metrics_list)} "
+                    f"hands={max_hands_seen} "
+                    f"arm_vel={avg_metrics['arm_velocity']} "
+                    f"arm_spread={avg_metrics['arm_spread']}"
+                )
+                current_second += 1
 
-    cap.release()
+    finally:
+        cap.release()
     log.info(f"Segment done: {len(results_per_second)} seconds processed")
     return results_per_second
 
+
+
+def analyze_full_video(video_path, url, cache_dir, force=False):
+    cv2.setNumThreads(2)
+    cached = None if force else read_cache(cache_dir, url, video_path)
+    if cached is not None:
+        log.info('Full-video gesture cache hit: %s', cache_path(cache_dir, url))
+        return cached
+    cap = cv2.VideoCapture(video_path)
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+        count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if not cap.isOpened() or fps <= 0 or count <= 0:
+            raise RuntimeError('Cannot determine valid video frame count and FPS.')
+        duration = count / fps
+    finally:
+        cap.release()
+    signature = source_signature(video_path)
+    generation = uuid.uuid4().hex
+    folder = evidence_directory(cache_dir, url, generation)
+    folder.mkdir(parents=True)
+    try:
+        rows = analyze_segment_full(video_path, 0, duration, 'Full video', evidence_dir=folder)
+        if len(rows) != math.ceil(duration) or sum(row['frames_processed'] for row in rows) != count:
+            raise RuntimeError('Incomplete full-video gesture results; cache was not updated.')
+        if any(not (folder / f'{second}.json').is_file() for second in range(len(rows))):
+            raise RuntimeError('Incomplete frame evidence; cache was not updated.')
+        if source_signature(video_path) != signature:
+            raise RuntimeError('Video changed during analysis; cache was not updated.')
+    except BaseException:
+        shutil.rmtree(folder)
+        raise
+    result = {'metadata': {
+        'video_url': url, 'pipeline_version': PIPELINE_VERSION,
+        'duration_s': duration, 'fps': fps, 'frame_count': count,
+        'source_signature': signature, 'mediapipe_version': mp.__version__,
+        'source_video_path': str(Path(video_path).resolve()), 'evidence_generation': generation,
+        'evidence_coordinates': 'pose: processed image; hands: processed body crop',
+    }, 'full_timeline': rows}
+    write_json_atomic(cache_path(cache_dir, url), result)
+    log.info('Saved full-video gesture cache: %s', cache_path(cache_dir, url))
+    return result
 
 def parse_timestamp_ranges(range_strings):
     """
@@ -381,7 +482,7 @@ def parse_timestamp_ranges(range_strings):
         try:
             start = float(parts[0].strip())
             end = float(parts[1].strip())
-            if start >= end:
+            if not math.isfinite(start) or not math.isfinite(end) or start < 0 or start >= end:
                 raise ValueError(f"Invalid range: start ({start}) must be less than end ({end})")
             ranges.append((start, end))
         except ValueError as e:
@@ -420,6 +521,8 @@ Examples:
         help="Path to an already-downloaded video file. Skips the YouTube download step."
     )
 
+    parser.add_argument('--cache-dir', default=os.environ.get('LAUGHLAB_GESTURE_CACHE_DIR', os.path.join(os.path.dirname(__file__), 'cache')))
+    parser.add_argument('--force-reanalyze', action='store_true', help='Recompute the full timeline even when a valid cache exists.')
     args = parser.parse_args()
 
     # Skip URL validation when a local file is provided — the URL is still logged
@@ -463,50 +566,16 @@ Examples:
             log.error(f"Download failed: {e}", exc_info=True)
             sys.exit(1)
 
-    # Analyze each range
-    all_results = {}
-
-    for idx, (start, end) in enumerate(ranges, 1):
-        segment_label = f"Segment_{idx}"
-        print(f"\n{'='*70}")
-        print(f"Processing {segment_label}: {int(start)}s – {int(end)}s")
-        print(f"{'='*70}")
-
-        try:
-            log.info(f"Starting analysis for {segment_label}")
-            seg_data = analyze_segment_full(video_path, start, end, segment_label)
-            all_results[segment_label] = {
-                'time_range': {
-                    'start': int(start),
-                    'end': int(end)
-                },
-                'seconds': seg_data
-            }
-            log.info(f"{segment_label} done: {len(seg_data)} seconds")
-        except Exception as e:
-            log.error(f"Analysis failed for {segment_label}: {e}", exc_info=True)
-            sys.exit(1)
-
-    # Save results
-    output_data = {
-        'metadata': {
-            'video_url': args.url,
-            'ranges_analyzed': len(ranges),
-            'output_file': args.output
-        },
-        'segments': all_results
-    }
-
     try:
-        with open(args.output, "w", encoding="utf-8") as f:
-            json.dump(output_data, f, indent=2)
-        log.info(f"Results saved to: {args.output}")
-        log.info("Analysis complete!")
-    except Exception as e:
-        log.error(f"Failed to save results: {e}", exc_info=True)
+        full = analyze_full_video(video_path, args.url, args.cache_dir, force=args.force_reanalyze)
+        output_data = segment_view(full, ranges)
+        output_data['metadata']['output_file'] = args.output
+        write_json_atomic(args.output, output_data)
+        log.info('Analysis complete: %d full-video seconds, %d segment views', len(full['full_timeline']), len(ranges))
+    except Exception:
+        log.exception('Gesture analysis failed')
         sys.exit(1)
     finally:
-        # Cleanup
         if tmpdir:
             import shutil
             shutil.rmtree(tmpdir, ignore_errors=True)

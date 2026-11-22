@@ -3,7 +3,10 @@ const API_BASE = (window.location.hostname==="localhost"||window.location.hostna
   : "http://localhost:8000";
 
 const charts = { 1:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 2:{compare:null,heatmap:null,segs:{},gestureSegs:{}} };
-let gestureChart = null;
+let gestureCharts = {};
+let activeGestureVideo = 1;
+const gestureByVideo = {};
+const gestureRequestIds = {};
 const segmentPunchlines = { 1:[], 2:[] };
 const punchlineCharts = { 1:null, 2:null };
 const PART_COLORS = ["#f5e642","#ff6b35","#4fffb0","#a78bfa","#ef4444","#fbbf24","#3b82f6"];
@@ -58,13 +61,15 @@ function getSegments(vid) {
 // ── Tab switching ────────────────────────────────────────────────────────────
 
 function switchTab(n) {
+  activeGestureVideo = n;
+  renderGestureChart(gestureByVideo[n] || null);
   document.querySelectorAll(".tab-panel").forEach(p=>p.classList.remove("active"));
   document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));
   document.getElementById(`panel-${n}`).classList.add("active");
   document.getElementById(`tab-btn-${n}`).classList.add("active");
 }
 
-window.addEventListener("DOMContentLoaded",()=>{ buildDefaultRows(1); buildDefaultRows(2); runAnalysis(1); loadGestureData(); });
+window.addEventListener("DOMContentLoaded",()=>{ buildDefaultRows(1); buildDefaultRows(2); renderGestureChart(null); });
 
 // ── Analysis fetch ───────────────────────────────────────────────────────────
 
@@ -82,6 +87,7 @@ async function runAnalysis(vid) {
   try {
     const url=customUrl||(vid===2?"https://www.youtube.com/watch?v=faNCfJL9008":"https://www.youtube.com/watch?v=WSx2gqeEyLE");
     const form=new FormData(); form.append("url",url); form.append("segments",JSON.stringify(segs));
+    form.append("force_gesture", document.getElementById(`force-gesture-${vid}`)?.checked ? "true" : "false");
     const resp=await fetch(`${API_BASE}/api/analyze/full`,{method:"POST",body:form});
     if(!resp.ok) throw new Error(`Server error ${resp.status}: ${await resp.text()}`);
     const data=await resp.json();
@@ -108,7 +114,10 @@ function renderAll(vid,data) {
   renderHeatmapChart(vid,segs,winIdx);
   if(!window._lastSegData) window._lastSegData={};
   window._lastSegData[vid]={segs,winIdx};
-  renderSegmentCards(vid,segs,winIdx,data.gesture||null);
+  gestureRequestIds[vid] = (gestureRequestIds[vid] || 0) + 1;
+  gestureByVideo[vid] = normalizeGestureData(data.gesture);
+  if (vid === activeGestureVideo) renderGestureChart(gestureByVideo[vid], data.gesture_error);
+  renderSegmentCards(vid,segs,winIdx,gestureByVideo[vid]);
   if(data.punchline_analysis?.length>0){
     const el=document.getElementById(`punchline-status-${vid}`); if(el) el.style.display="none";
     segmentPunchlines[vid]=data.punchline_analysis;
@@ -132,6 +141,9 @@ function renderHeatmapChart(vid,segs,winIdx) {
 }
 
 function renderSegmentCards(vid,segs,winIdx,gestureData=null) {
+  disposeGestureInspectors(vid);
+  Object.values(charts[vid].gestureSegs).forEach(chart => chart.destroy());
+  charts[vid].gestureSegs = {};
   const grid=document.getElementById(`segments-grid-${vid}`); grid.innerHTML="";
   segs.forEach((seg,i)=>{
     const isW=i===winIdx,id=`seg-${vid}-${i}`,color=PART_COLORS[i%PART_COLORS.length];
@@ -167,8 +179,8 @@ function renderSegmentCards(vid,segs,winIdx,gestureData=null) {
           <tbody id="tbody-${vid}-${i}"></tbody></table>
         </div>
         <div class="gesture-segment-panel" style="margin-top:20px;padding-top:16px;border-top:1px solid #1a1a17">
-          <div style="font-size:0.72rem;color:var(--muted);font-family:'DM Mono',monospace;margin-bottom:10px">📊 Movement Metrics — <span style="color:#ff6b35">arm velocity</span> · <span style="color:#4fffb0">arm spread</span></div>
-          <canvas id="gesture-chart-${vid}-${i}" height="65"></canvas>
+          <div style="font-size:0.72rem;color:var(--muted);font-family:'DM Mono',monospace;margin-bottom:10px">Movement Metrics — 5 Metrics per Second</div>
+          <div class="gesture-metrics-grid" id="gesture-charts-${vid}-${i}"></div>
           <div id="gesture-chart-status-${vid}-${i}" style="font-size:0.7rem;color:#555;margin-top:4px;font-family:'DM Mono',monospace"></div>
         </div>
       </div>`;
@@ -322,128 +334,161 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closePlModal
 
 // ── Per-segment gesture charts ───────────────────────────────────────────────
 
-function renderSegmentGestureChart(vid, segIdx, gestureData) {
-  const canvas   = document.getElementById(`gesture-chart-${vid}-${segIdx}`);
-  const statusEl = document.getElementById(`gesture-chart-status-${vid}-${segIdx}`);
-  if (!canvas) return;
+const GESTURE_METRICS = [
+  {key:"arm_velocity", label:"Arm Velocity", unit:"Normalized distance / second", description:"Rate of change of average elbow-to-body-center distance."},
+  {key:"arm_spread", label:"Arm Spread", unit:"Normalized distance", description:"Distance between the left and right elbows."},
+  {key:"torso_tilt", label:"Torso Tilt", unit:"Normalized distance", description:"Distance between shoulder and hip midpoints; the detector does not calculate an angle."},
+  {key:"body_center_velocity", label:"Body Center Velocity (BCV)", unit:"Normalized distance / second", description:"Rate of movement of the body center."},
+  {key:"hand_velocity", label:"Hand Separation Velocity", unit:"Normalized distance / second", description:"Rate of change of the distance between hands."},
+];
+const selectedGestureMetrics = new Set(GESTURE_METRICS.map(metric => metric.key));
+const GESTURE_COLORS = [...PART_COLORS, "#38bdf8", "#f472b6", "#2dd4bf", "#fb923c", "#c084fc"];
 
-  const rows = gestureData?.per_second_metrics?.[`Segment_${segIdx + 1}`];
-  if (!rows?.length) {
-    if (statusEl) statusEl.textContent = gestureData
-      ? "No gesture data for this segment."
-      : "Gesture data unavailable — run via Analyze to include it.";
-    return;
-  }
-
-  const key = `${vid}_${segIdx}`;
-  if (charts[vid].gestureSegs[key]) charts[vid].gestureSegs[key].destroy();
-
-  charts[vid].gestureSegs[key] = new Chart(canvas.getContext("2d"), {
-    type: "line",
-    data: {
-      datasets: [
-        {
-          label: "Arm Velocity",
-          data: rows.map(r => ({ x: r.second, y: r.arm_velocity })),
-          borderColor: "#ff6b35",
-          backgroundColor: "transparent",
-          tension: 0.3, pointRadius: 2, borderWidth: 1.5,
-          yAxisID: "yVel",
-        },
-        {
-          label: "Arm Spread",
-          data: rows.map(r => ({ x: r.second, y: r.arm_spread })),
-          borderColor: "#4fffb0",
-          backgroundColor: "transparent",
-          tension: 0.3, pointRadius: 2, borderWidth: 1.5,
-          yAxisID: "ySpread",
-        },
-      ],
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: true,
-      plugins: {
-        legend: { labels: { color: "#6b6a5e", font: { size: 10 }, boxWidth: 10 } },
-        tooltip: { callbacks: { title: items => `s = ${items[0]?.raw?.x}` } },
-      },
-      scales: {
-        x: {
-          type: "linear",
-          ticks: { color: "#6b6a5e", font: { size: 9 }, maxTicksLimit: 12 },
-          grid: { color: "#1a1a17" },
-        },
-        yVel: {
-          position: "left",
-          beginAtZero: true,
-          ticks: { color: "#ff6b35", font: { size: 9 } },
-          grid: { color: "#1a1a17" },
-          title: { display: true, text: "vel", color: "#ff6b35", font: { size: 9 } },
-        },
-        ySpread: {
-          position: "right",
-          beginAtZero: true,
-          ticks: { color: "#4fffb0", font: { size: 9 } },
-          grid: { drawOnChartArea: false },
-          title: { display: true, text: "spread", color: "#4fffb0", font: { size: 9 } },
-        },
-      },
-    },
+function normalizeGestureData(data) {
+  if (!data) return null;
+  const source = data.per_second_metrics || data.segments || {};
+  const metrics = {};
+  Object.entries(source).forEach(([label, segment]) => {
+    const rows = Array.isArray(segment) ? segment : segment?.seconds;
+    if (Array.isArray(rows) && rows.length) {
+      metrics[label] = rows.filter(row => Number.isFinite(row.second)).slice().sort((a,b) => a.second - b.second);
+    }
   });
+  const full = Array.isArray(data.full_timeline) ? data.full_timeline.filter(row => Number.isFinite(row.second)).slice().sort((a,b) => a.second-b.second) : [];
+  return full.length || Object.values(metrics).some(rows => rows.length)
+    ? {metadata: data.metadata || {}, per_second_metrics: metrics, full_timeline:full,
+       segment_ranges:data.segment_ranges || Object.entries(data.segments || {}).map(([label,segment]) => ({label,...segment.time_range})).filter(range => Number.isFinite(range.start) && Number.isFinite(range.end))} : null;
 }
 
-// ── Gesture Analysis Integration ─────────────────────────────────────────────
+function renderSegmentGestureChart(vid, segIdx, gestureData) {
+  return renderGestureInspector(vid, segIdx, gestureData);
+}
 
-async function loadGestureData() {
+function gestureVideoUrl(vid) {
+  return document.getElementById(`url-input-${vid}`).value.trim() || (vid === 1 ? "https://www.youtube.com/watch?v=WSx2gqeEyLE" : "https://www.youtube.com/watch?v=faNCfJL9008");
+}
+
+async function loadGestureData(vid=activeGestureVideo) {
   const statusEl = document.getElementById("gesture-status");
+  const url = gestureVideoUrl(vid);
+  const requestId = gestureRequestIds[vid] = (gestureRequestIds[vid] || 0) + 1;
+  if (gestureByVideo[vid]?.metadata?.video_url && gestureByVideo[vid].metadata.video_url !== url) delete gestureByVideo[vid];
+  if (vid === activeGestureVideo && !gestureByVideo[vid]) statusEl.textContent = "Loading saved full-video gesture results…";
   try {
-    const resp = await fetch(`${API_BASE}/api/gesture/results`);
+    const query = new URLSearchParams({url,segments:JSON.stringify(getSegments(vid))});
+    const resp = await fetch(`${API_BASE}/api/gesture/results?${query}`, {cache:"no-store", signal:AbortSignal.timeout(15000)});
+    if (requestId !== gestureRequestIds[vid] || url !== gestureVideoUrl(vid)) return;
     if (!resp.ok) {
-      statusEl.textContent = `⚠ Gesture data unavailable (${resp.status}) — run gestureanalysis pipeline first.`;
+      if (vid === activeGestureVideo && !gestureByVideo[vid]) renderGestureChart(null);
       return;
     }
-    const data = await resp.json();
-    renderGestureChart(data);
-    const segCount = Object.keys(data.per_second_metrics || {}).length;
-    statusEl.textContent = `Loaded ${segCount} segment(s) from gestureanalysis/results.json`;
+    const normalized = normalizeGestureData(await resp.json());
+    if (requestId !== gestureRequestIds[vid] || url !== gestureVideoUrl(vid)) return;
+    if (normalized?.metadata?.video_url && normalized.metadata.video_url !== url) throw new Error("The saved results do not match this video.");
+    gestureByVideo[vid] = normalized;
+    if (vid === activeGestureVideo) renderGestureChart(normalized);
   } catch(e) {
-    statusEl.textContent = "⚠ Could not load gesture data: " + e.message;
+    if (requestId === gestureRequestIds[vid] && vid === activeGestureVideo && !gestureByVideo[vid]) statusEl.textContent = e.name === "TimeoutError"
+      ? "Loading saved results timed out. Results will appear when analysis finishes."
+      : "Could not load gesture results: " + e.message;
   }
 }
 
-function renderGestureChart(data) {
-  const metrics = data.per_second_metrics || {};
-  const datasets = Object.entries(metrics).map(([segLabel, rows], i) => ({
-    label: segLabel,
-    data: rows.map(r => ({ x: r.second, y: r.arm_velocity })),
-    borderColor: PART_COLORS[i % PART_COLORS.length],
-    backgroundColor: "transparent",
-    tension: 0.3,
-    pointRadius: 3,
-    borderWidth: 2,
+function renderGestureChart(data, error=null) {
+  const container = document.getElementById("gesture-charts");
+  const statusEl = document.getElementById("gesture-status");
+  if (!container) return;
+  Object.values(gestureCharts).forEach(chart => chart.destroy());
+  gestureCharts = {};
+  const normalized = normalizeGestureData(data);
+  const entries = Object.entries(normalized?.per_second_metrics || {});
+  container.innerHTML = "";
+  if (!entries.length && !normalized?.full_timeline?.length) {
+    statusEl.textContent = error ? `Gesture analysis failed: ${error}` : `Click Analyze for Video ${activeGestureVideo} to load results.`;
+    return;
+  }
+  container.innerHTML = `<div class="gesture-overview-card">
+    <div class="gesture-controls">
+      <button type="button" onclick="selectGestureMetrics(true)">Select all</button>
+      <button type="button" onclick="selectGestureMetrics(false)">Clear all</button>
+    </div>
+    <div class="gesture-metric-options">${GESTURE_METRICS.map((metric,i) => `
+      <label title="${metric.description}">
+        <input type="checkbox" value="${metric.key}" ${selectedGestureMetrics.has(metric.key) ? "checked" : ""} onchange="toggleGestureMetric(this.value,this.checked)">
+        <span class="gesture-color" style="background:${GESTURE_COLORS[i]}"></span>${metric.label}
+      </label>`).join("")}</div>
+    <p class="gesture-overview-note">One line per selected metric across the full video timeline. Vertical dashed lines mark segment boundaries; shaded areas are outside selected segments. Breaks indicate unavailable measurements. Values use normalized image coordinates and rates.</p>
+    <div class="gesture-overview-chart"><canvas id="chart-gesture"></canvas></div>
+  </div>`;
+  // Overlapping ranges still contribute only one observation per video second.
+  const rangeLegend=document.createElement('div');rangeLegend.className='gesture-segment-legend';
+  (normalized.segment_ranges || []).forEach(range=>{
+    const item=document.createElement('span');item.textContent=`${range.label.replaceAll('_',' ')}: ${range.start}–${range.end}s`;
+    rangeLegend.appendChild(item);
+  });
+  container.querySelector('.gesture-overview-note').after(rangeLegend);
+  const observations = new Map();
+  entries.forEach(([segment,rows]) => rows.forEach(row => {
+    if (!observations.has(row.second)) observations.set(row.second,{row,segment});
   }));
-
-  if (gestureChart) gestureChart.destroy();
-  const ctx = document.getElementById("chart-gesture").getContext("2d");
-  gestureChart = new Chart(ctx, {
-    type: "line",
-    data: { datasets },
-    options: {
-      responsive: true,
-      maintainAspectRatio: true,
-      plugins: {
-        legend: { labels: { color: "#6b6a5e", font: { size: 11 } } },
-        tooltip: { callbacks: { title: items => `Second ${items[0]?.raw?.x ?? ""}` } },
-      },
-      scales: {
-        x: { type: "linear", title: { display: true, text: "Second", color: "#6b6a5e" }, ticks: { color: "#6b6a5e" }, grid: { color: "#1a1a17" } },
-        y: { title: { display: true, text: "Arm Velocity", color: "#6b6a5e" }, ticks: { color: "#6b6a5e" }, grid: { color: "#1a1a17" }, beginAtZero: true },
+  (normalized.full_timeline || []).forEach(row => observations.set(row.second,{row,segment:observations.get(row.second)?.segment || 'Full video'}));
+  const timeline = [...observations.values()].sort((a,b) => a.row.second-b.row.second);
+  const datasets = GESTURE_METRICS.map((metric,i) => ({
+    label:metric.label, metricKey:metric.key, metricUnit:metric.unit,
+    data:timeline.flatMap(({row,segment},j) => {
+      const point = {x:row.second, y:Number.isFinite(row[metric.key]) ? row[metric.key] : null, videoSecond:row.second, segment};
+      return j && row.second-timeline[j-1].row.second > 1
+        ? [{x:timeline[j-1].row.second+1, y:null},point] : [point];
+    }),
+    borderColor:GESTURE_COLORS[i], backgroundColor:"transparent",
+    borderWidth:1.5, spanGaps:false,
+    pointRadius:0, pointHitRadius:6, tension:0,
+    stepped:metric.key === "hands_detected",
+    hidden:!selectedGestureMetrics.has(metric.key),
+    yAxisID:metric.key === "hands_detected" ? "yCount" : "y",
+  }));
+  gestureCharts.overview = new Chart(document.getElementById("chart-gesture").getContext("2d"), {
+    type:"line", data:{datasets},
+    options:{responsive:true, maintainAspectRatio:false, animation:false,
+      interaction:{mode:"nearest", intersect:false},
+      plugins:{gestureSegments:{ranges:normalized.segment_ranges || []}, legend:{display:false}, tooltip:{callbacks:{
+        title:items => `Video second ${items[0]?.raw?.videoSecond ?? ""} · ${items[0]?.raw?.segment ?? ""}`,
+        label:ctx => `${ctx.dataset.label}: ${ctx.raw.y == null ? "Unavailable" : ctx.dataset.metricKey === "hands_detected" ? ctx.raw.y : ctx.raw.y.toFixed(4)} (${ctx.dataset.metricUnit})`,
+      }}},
+      scales:{
+        x:{type:"linear", min:0, max:normalized.metadata.duration_s, title:{display:true,text:"Video time (seconds)",color:"#aaa99d"},ticks:{color:"#aaa99d"},grid:{color:"#24241f"}},
+        y:{beginAtZero:true,title:{display:true,text:"Normalized value / rate",color:"#aaa99d"},ticks:{color:"#aaa99d"},grid:{color:"#24241f"}},
+        yCount:{position:"right",beginAtZero:true,display:selectedGestureMetrics.has("hands_detected"),title:{display:true,text:"Hand count",color:"#aaa99d"},ticks:{color:"#aaa99d",precision:0},grid:{drawOnChartArea:false}},
       },
     },
   });
+  gestureCharts.overview.gestureSegmentCount = entries.length;
+  updateGestureMetricVisibility();
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+function toggleGestureMetric(key, visible) {
+  if (visible) selectedGestureMetrics.add(key); else selectedGestureMetrics.delete(key);
+  updateGestureMetricVisibility();
+}
+
+function selectGestureMetrics(visible) {
+  selectedGestureMetrics.clear();
+  if (visible) GESTURE_METRICS.forEach(metric => selectedGestureMetrics.add(metric.key));
+  document.querySelectorAll('#gesture-charts input[type="checkbox"]').forEach(input => {input.checked=visible;});
+  updateGestureMetricVisibility();
+}
+
+function updateGestureMetricVisibility() {
+  const chart = gestureCharts.overview;
+  if (!chart) return;
+  chart.data.datasets.forEach((dataset,i) => chart.setDatasetVisibility(i,selectedGestureMetrics.has(dataset.metricKey)));
+  chart.options.scales.yCount.display = selectedGestureMetrics.has("hands_detected");
+  chart.update("none");
+  const segments = chart.gestureSegmentCount;
+  document.getElementById("gesture-status").textContent = selectedGestureMetrics.size
+    ? `Video ${activeGestureVideo} · ${segments} segments · ${selectedGestureMetrics.size} of ${GESTURE_METRICS.length} metrics selected. Missing detections appear as breaks, not zeros.`
+    : "No metrics selected. Check a metric above to show its plots.";
+}
 
 function fmt(n,d=1){return(n!=null)?Number(n).toFixed(d):"—";}
 function fmtTime(s){if(s==null)return"—";const m=Math.floor(s/60),sec=Math.floor(s%60);return`${m}:${String(sec).padStart(2,"0")}`;}
