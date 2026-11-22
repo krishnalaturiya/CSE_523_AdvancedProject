@@ -101,6 +101,7 @@ def analyze_video_segments(
     out_dir: str = "/tmp/laughlab_segments",
     whisper_model: str = "small",
     laugh_threshold: float = 0.25,
+    clip_prefix: str = "video",
 ) -> Dict:
     """
     Download video once, then analyse each segment slice independently.
@@ -270,18 +271,18 @@ def analyze_video_segments(
         # --- Cut video clip for this segment ---
         if video_path:
             safe_label = label.replace(" ", "_").replace("/", "-")
-            clip_filename = f"clip_{safe_label}.mp4"
+            clip_filename = f"{clip_prefix}_clip_{safe_label}.mp4"
             clip_out = os.path.join(clips_dir, clip_filename)
             if not os.path.exists(clip_out):
                 print(f"  Cutting clip for {label}...")
                 success = cut_segment_clip(video_path, start_s, end_s, clip_out)
                 if success:
-                    results[-1].clip_url = f"/api/clips/{clip_filename}"
+                    results[-1].clip_url = f"/api/clips/{clip_prefix}/{clip_filename}"
                 else:
                     print(f"  ⚠️  ffmpeg clip failed for {label}")
             else:
                 print(f"  Clip already exists for {label}, reusing.")
-                results[-1].clip_url = f"/api/clips/{clip_filename}"
+                results[-1].clip_url = f"/api/clips/{clip_prefix}/{clip_filename}"
 
     # Pick winner by peak laugh intensity
     if results:
@@ -336,14 +337,14 @@ def analyze_video_segments(
                             continue
                         abs_start = float(seg_meta["start_s"]) + win_start
                         abs_end   = float(seg_meta["start_s"]) + win_end
-                        clip_filename = f"pl_{pl_id}_{pl_label_safe}_{seg_label_safe}.mp4"
+                        clip_filename = f"{clip_prefix}_pl_{pl_id}_{pl_label_safe}_{seg_label_safe}.mp4"
                         clip_out = os.path.join(clips_dir, clip_filename)
                         if not os.path.exists(clip_out):
                             success = cut_segment_clip(video_path, abs_start, abs_end, clip_out)
                             if success:
-                                seg_data["punchline_clip_url"] = f"/api/clips/{clip_filename}"
+                                seg_data["punchline_clip_url"] = f"/api/clips/{clip_prefix}/{clip_filename}"
                         else:
-                            seg_data["punchline_clip_url"] = f"/api/clips/{clip_filename}"
+                            seg_data["punchline_clip_url"] = f"/api/clips/{clip_prefix}/{clip_filename}"
     except Exception as ex:
         log.error(f"[AUDIO] Punchline detection failed (non-fatal): {ex}", exc_info=True)
         print(f"⚠️  Punchline detection failed (non-fatal): {ex}")

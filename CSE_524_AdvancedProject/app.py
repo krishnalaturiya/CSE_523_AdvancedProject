@@ -66,10 +66,28 @@ VIDEO2_SEGMENTS = [
     {"label": "Part 5", "start_s": 273,  "end_s": 320},   # 04:33 – 05:20
 ]
 
-# Shared output dir for /api/analyze/full — the video MP4 is downloaded here once
-# so both the audio task (which caches it) and the gesture subprocess (--video-file)
-# avoid making a second simultaneous yt-dlp request.
+VIDEO3_URL = "https://www.youtube.com/watch?v=q1GGUSgRvlk"
+
+VIDEO3_SEGMENTS = [
+    {"label": "Cleveland 1",  "start_s":  31,  "end_s":  206},
+    {"label": "Lorain OH",    "start_s": 206,  "end_s":  547},
+    {"label": "Nashville",    "start_s": 547,  "end_s":  950},
+    {"label": "Pittsburgh",   "start_s": 950,  "end_s": 1141},
+    {"label": "Cleveland 2",  "start_s": 1141, "end_s": 1383},
+]
+
+# One cache/output dir per video, so clips, video_full.mp4 and the punchline cache
+# never collide. Any non-default URL goes to SHARED_OUT_DIR ("custom").
+# /api/analyze/full downloads the MP4 here once so the audio task and the gesture
+# subprocess (--video-file) don't make two simultaneous yt-dlp requests.
 SHARED_OUT_DIR = "C:\\tmp\\laughlab_full"
+OUT_DIRS = {
+    "video1": "C:\\tmp\\laughlab_segments",
+    "video2": "C:\\tmp\\laughlab_video2",
+    "video3": "C:\\tmp\\laughlab_video3",
+    "custom": SHARED_OUT_DIR,
+}
+URL_TO_ID = {DEFAULT_VIDEO_URL: "video1", VIDEO2_URL: "video2", VIDEO3_URL: "video3"}
 
 # ── Gesture analysis paths ────────────────────────────────────────────────────
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -280,7 +298,8 @@ async def analyze_segments_default():
             url=DEFAULT_VIDEO_URL,
             segments=DEFAULT_SEGMENTS,
             out_dir="C:\\tmp\\laughlab_segments",
-            laugh_threshold=0.15
+            laugh_threshold=0.15,
+            clip_prefix="video1",
         )
         return JSONResponse(content=result)
     except Exception as e:
@@ -294,6 +313,21 @@ async def analyze_segments_video2():
             segments=VIDEO2_SEGMENTS,
             out_dir="C:\\tmp\\laughlab_video2",
             laugh_threshold=0.15,
+            clip_prefix="video2",
+        )
+        return JSONResponse(content=result)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/api/analyze/segments/video3")
+async def analyze_segments_video3():
+    try:
+        result = analyze_video_segments(
+            url=VIDEO3_URL,
+            segments=VIDEO3_SEGMENTS,
+            out_dir=OUT_DIRS["video3"],
+            laugh_threshold=0.15,
+            clip_prefix="video3",
         )
         return JSONResponse(content=result)
     except Exception as e:
@@ -341,11 +375,15 @@ async def analyze_full(url: str = Form(...), segments: str = Form(...), force_ge
     #   already on disk and skips the network request entirely.
     # - The gesture subprocess receives --video-file and never calls yt-dlp.
     # This eliminates two simultaneous downloads of the same URL.
+    video_id = URL_TO_ID.get(url, "custom")
+    out_dir = OUT_DIRS[video_id]
+    log.info(f"  video_id={video_id}  out_dir={out_dir}")
+
     log.info("[SHARED] Pre-downloading video...")
     shared_video = None
     try:
         shared_video = await asyncio.to_thread(
-            lambda: download_video_file(url, SHARED_OUT_DIR)
+            lambda: download_video_file(url, out_dir)
         )
         log.info(f"[SHARED] Video ready: {shared_video}")
     except Exception as e:
@@ -353,7 +391,7 @@ async def analyze_full(url: str = Form(...), segments: str = Form(...), force_ge
 
     log.info("[AUDIO] Starting audio analysis in thread...")
     audio_task = asyncio.to_thread(
-        lambda: analyze_video_segments(url=url, segments=segs, out_dir=SHARED_OUT_DIR)
+        lambda: analyze_video_segments(url=url, segments=segs, out_dir=out_dir, clip_prefix=video_id)
     )
 
     log.info("[GESTURE] Starting gesture analysis...")
@@ -434,15 +472,39 @@ async def get_punchlines_video2():
         raise HTTPException(status_code=404, detail="No punchline data found. Re-run analysis.")
     return JSONResponse(content={"punchline_analysis": pa})
 
-@app.get("/api/clips/{filename}")
-async def serve_clip(filename: str):
-    """Serve a video clip cut from a segment."""
-    for out_dir in ["C:\\tmp\\laughlab_segments", "C:\\tmp\\laughlab_video2"]:
-        clip_path = os.path.join(out_dir, "clips", filename)
-        if os.path.exists(clip_path):
-            return FileResponse(clip_path, media_type="video/mp4")
+@app.get("/api/punchlines/video3")
+async def get_punchlines_video3():
+    cache_path = os.path.join(OUT_DIRS["video3"], "segment_analysis.json")
+    if not os.path.exists(cache_path):
+        raise HTTPException(status_code=404, detail="Run an analysis of video 3 first.")
+    with open(cache_path) as f:
+        data = json.load(f)
+    pa = data.get("punchline_analysis", [])
+    if not pa:
+        raise HTTPException(status_code=404, detail="No punchline data found. Re-run analysis.")
+    return JSONResponse(content={"punchline_analysis": pa})
+
+@app.get("/api/clips/{video_id}/{filename}")
+async def serve_clip(video_id: str, filename: str):
+    """Serve a clip, scoped per video so same-named parts never collide."""
+    out_dir = OUT_DIRS.get(video_id)
+    if not out_dir:
+        raise HTTPException(status_code=400, detail=f"Unknown video id: {video_id}")
+    clip_path = os.path.join(out_dir, "clips", os.path.basename(filename))
+    if os.path.exists(clip_path):
+        return FileResponse(clip_path, media_type="video/mp4")
     raise HTTPException(status_code=404, detail=f"Clip not found: {filename}")
 
+
+@app.get("/api/clips/{filename}")
+async def serve_legacy_clip(filename: str):
+    """Serve clips referenced by caches created before per-video URL scoping."""
+    safe_name = os.path.basename(filename)
+    for out_dir in OUT_DIRS.values():
+        clip_path = os.path.join(out_dir, "clips", safe_name)
+        if os.path.isfile(clip_path):
+            return FileResponse(clip_path, media_type="video/mp4")
+    raise HTTPException(status_code=404, detail=f"Clip not found: {filename}")
 
 @app.get("/api/gesture/results")
 async def get_gesture_results(url: str = None, segments: str = None):
