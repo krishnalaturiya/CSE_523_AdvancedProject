@@ -373,3 +373,10 @@ tr:hover td { background:var(--surface2); }
 .winner-explanation p { margin:0; color:#d2cfc0; font-size:.84rem; line-height:1.6; }
 .winner-explanation span { display:block; margin-top:7px; color:var(--muted); font:400 .65rem 'DM Mono',monospace; }
 @media(max-width:600px){.winner-explanation{padding:15px;}.winner-explanation-icon{display:none;}}
+/* Keep the global movement header aligned with the other result-section headers. */
+#gesture-panel .graph-section-header {
+  padding:12px 0;
+  border-width:1px 0 0;
+  border-radius:0;
+  background:transparent;
+}
