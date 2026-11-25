@@ -443,3 +443,7 @@ input:focus-visible,
 .advanced-options .gesture-reprocess { margin:13px 0 5px; color:var(--text); }
 .advanced-options .gesture-reprocess input { width:16px; height:16px; margin-right:7px; accent-color:var(--accent); vertical-align:middle; }
 .advanced-options p { color:var(--muted); font-size:.78rem; line-height:1.55; }
+
+.result-source-status { margin:0 0 16px; padding:11px 14px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface2); color:var(--text); font-size:.8rem; line-height:1.5; }
+.result-source-status.saved { border-color:rgba(79,255,176,.45); background:rgba(79,255,176,.08); }
+.result-source-status.warning { border-color:rgba(248,113,113,.55); background:rgba(248,113,113,.08); color:#fecaca; }

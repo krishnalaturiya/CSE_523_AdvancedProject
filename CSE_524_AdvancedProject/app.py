@@ -121,6 +121,7 @@ async def _run_gesture(url: str, segs: list, video_path: str = None, force: bool
     if cached is not None:
         log.info('[GESTURE] Reusing full-video timeline; slicing %d segments', len(segs))
         result = segment_view(cached, ranges_view)
+        result["_cache_hit"] = True
         write_json_atomic(GESTURE_RESULTS, result)
         return result
     import sys as _sys
@@ -263,6 +264,7 @@ async def _run_gesture(url: str, segs: list, video_path: str = None, force: bool
     seg_count = len(data.get("per_second_metrics", {}))
     log.info(f"[GESTURE] Done — {seg_count} segment(s) in per_second_metrics")
     log.info("[GESTURE] ============================================================")
+    data["_cache_hit"] = False
     return data
 
 @app.get("/")
@@ -427,9 +429,11 @@ async def analyze_full(url: str = Form(...), segments: str = Form(...), force_ge
         payload = dict(audio_result)
         payload["gesture"] = None
         payload["gesture_error"] = str(gesture_result)
+        payload["gesture_cache_hit"] = False
     else:
         log.info("[GESTURE] Success — merging into response")
         payload = dict(audio_result)
+        payload["gesture_cache_hit"] = bool(gesture_result.pop("_cache_hit", False))
         payload["gesture"] = gesture_result
 
     payload["audio_cache_hit"] = audio_cache_hit

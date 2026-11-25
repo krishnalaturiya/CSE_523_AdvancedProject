@@ -107,7 +107,8 @@ async function runAnalysis(vid) {
   if(!customUrl){errEl.textContent="Add a YouTube URL before starting the analysis.";errEl.classList.add("visible");return;}
   if(!segs.length){errEl.textContent="Add at least one valid segment (end > start).";errEl.classList.add("visible");return;}
 
-  setStatus(vid,"Running audio + gesture analysis…","Whisper + YAMNet + MediaPipe running in parallel. First run takes 10–25 min.");
+  const forcingMovement=document.getElementById(`force-gesture-${vid}`)?.checked;
+  setStatus(vid,forcingMovement?"Reprocessing movement analysis…":"Preparing your analysis…",forcingMovement?"Checking for saved audio results while MediaPipe processes movement again.":"Checking for matching saved audio and movement results. Missing results will be processed automatically.");
   document.getElementById(`analyze-btn-${vid}`).disabled=true;
 
   try {
@@ -151,11 +152,23 @@ function renderWinnerExplanation(vid,segs,winIdx){
   panel.innerHTML=`<div class="winner-explanation-icon">Why</div><div><h3>Why this delivery performed best</h3><p></p><span>Comparison uses the average of the other analyzed performances.</span></div>`;
   panel.querySelector("p").textContent=winnerExplanation(segs,winIdx);
 }
+function renderResultSource(vid,data){
+  const results=document.getElementById(`results-${vid}`),banner=document.getElementById(`winner-banner-${vid}`);
+  let notice=document.getElementById(`result-source-${vid}`);if(!notice){notice=document.createElement("div");notice.id=`result-source-${vid}`;notice.className="result-source-status";results.insertBefore(notice,banner);}
+  const audioSaved=data.audio_cache_hit===true,movementSaved=data.gesture_cache_hit===true,movementFailed=Boolean(data.gesture_error);
+  if(movementFailed){notice.className="result-source-status warning";notice.textContent=`Audio analysis is ready. Movement analysis could not be loaded: ${data.gesture_error}`;}
+  else if(audioSaved&&movementSaved){notice.className="result-source-status saved";notice.textContent="Loaded saved audio and movement results. No reprocessing was needed.";}
+  else if(audioSaved){notice.className="result-source-status";notice.textContent="Loaded saved audio results; movement analysis was processed now.";}
+  else if(movementSaved){notice.className="result-source-status";notice.textContent="Audio analysis was processed now; saved movement results were loaded.";}
+  else{notice.className="result-source-status";notice.textContent="New audio and movement analysis completed.";}
+  const badge=document.querySelector(`#panel-${vid} .saved-badge`);if(badge)badge.textContent=audioSaved&&movementSaved?"Saved results loaded":"Analysis complete";
+}
 function renderAll(vid,data) {
   const segs=data.segments||[], winIdx=data.overall_winner_index??0;
   analyzedVideos.add(vid);
   if(vid===activeGestureVideo) document.getElementById("gesture-panel").style.display="block";
   document.getElementById(`results-${vid}`).style.display="block";
+  renderResultSource(vid,data);
   const w=segs[winIdx]||{};
   document.getElementById(`winner-banner-${vid}`).classList.add("show");
   document.getElementById(`winner-label-${vid}`).textContent=(w.label||"—")+" had the strongest reaction";
