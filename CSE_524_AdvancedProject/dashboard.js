@@ -5,6 +5,7 @@ const API_BASE = (window.location.hostname==="localhost"||window.location.hostna
 const charts = { 1:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 2:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 3:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 4:{compare:null,heatmap:null,segs:{},gestureSegs:{}} };
 let gestureCharts = {};
 let activeGestureVideo = 1;
+const analyzedVideos = new Set();
 const gestureByVideo = {};
 const gestureRequestIds = {};
 const segmentPunchlines = { 1:[], 2:[], 3:[], 4:[] };
@@ -80,6 +81,7 @@ function getSegments(vid) {
 
 function switchTab(n) {
   activeGestureVideo = n;
+  document.getElementById("gesture-panel").style.display = analyzedVideos.has(n) ? "block" : "none";
   renderGestureChart(gestureByVideo[n] || null);
   document.querySelectorAll(".tab-panel").forEach(p=>p.classList.remove("active"));
   document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));
@@ -128,6 +130,8 @@ async function runAnalysis(vid) {
 
 function renderAll(vid,data) {
   const segs=data.segments||[], winIdx=data.overall_winner_index??0;
+  analyzedVideos.add(vid);
+  if(vid===activeGestureVideo) document.getElementById("gesture-panel").style.display="block";
   document.getElementById(`results-${vid}`).style.display="block";
   const w=segs[winIdx]||{};
   document.getElementById(`winner-banner-${vid}`).classList.add("show");
