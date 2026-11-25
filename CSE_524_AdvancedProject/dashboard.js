@@ -10,7 +10,7 @@ const gestureByVideo = {};
 const gestureRequestIds = {};
 const segmentPunchlines = { 1:[], 2:[], 3:[], 4:[] };
 const punchlineCharts = { 1:null, 2:null, 3:null, 4:null };
-const PART_COLORS = ["#f5e642","#ff6b35","#4fffb0","#a78bfa","#ef4444","#fbbf24","#3b82f6"];
+const PART_COLORS = ["#f5e642","#38bdf8","#4fffb0","#c084fc","#ff8a4c","#f472b6","#94a3b8"];
 const VIDEO_URLS = {
   1:"https://www.youtube.com/watch?v=WSx2gqeEyLE",
   2:"https://www.youtube.com/watch?v=faNCfJL9008",
@@ -384,7 +384,7 @@ function renderPunchlineChart(vid,pa) {
   const datasets=partLabels.map((pl,pi)=>({label:pl,data:pa.map(p=>{const seg=p.segments.find(s=>s.label===pl);return(!seg||!seg.found)?0:+(Math.min(1,seg.combined_peak)*100).toFixed(1);}),backgroundColor:PART_COLORS[pi%PART_COLORS.length]+"cc",borderRadius:4}));
   if(punchlineCharts[vid]) punchlineCharts[vid].destroy();
   punchlineCharts[vid]=new Chart(document.getElementById(`chart-punchlines-${vid}`).getContext("2d"),{type:"bar",data:{labels:pLabels,datasets},
-    options:{responsive:true,maintainAspectRatio:true,plugins:{legend:{labels:{color:"#b8b5a6",font:{size:11}}},tooltip:{mode:"index",callbacks:{title:items=>{const pl=pa[items[0]?.dataIndex];return[pl?.label||"Punchline",pl?.description||""];},label:ctx2=>{const performance=ctx2.dataset.label,punchline=pa[ctx2.dataIndex],result=punchline?.segments?.find(segment=>segment.label===performance);if(!result||!result.found)return `${performance}: punchline not found`;return[`${performance}`,`Combined response: ${ctx2.parsed.y.toFixed(1)}%`,`Laughter: ${(Number(result.laugh_peak||0)*100).toFixed(1)}%`,`Applause: ${(Number(result.applause_peak||0)*100).toFixed(1)}%`];}},bodyFont:{size:12},titleFont:{size:12,weight:"bold"},padding:12,maxWidth:420}},
+    options:{responsive:true,maintainAspectRatio:true,plugins:{legend:{display:false},tooltip:{mode:"index",callbacks:{title:items=>{const pl=pa[items[0]?.dataIndex];return[pl?.label||"Punchline",pl?.description||""];},label:ctx2=>{const performance=ctx2.dataset.label,punchline=pa[ctx2.dataIndex],result=punchline?.segments?.find(segment=>segment.label===performance);if(!result||!result.found)return `${performance}: punchline not found`;return[`${performance}`,`Combined response: ${ctx2.parsed.y.toFixed(1)}%`,`Laughter: ${(Number(result.laugh_peak||0)*100).toFixed(1)}%`,`Applause: ${(Number(result.applause_peak||0)*100).toFixed(1)}%`];}},bodyFont:{size:12},titleFont:{size:12,weight:"bold"},padding:12,maxWidth:420}},
     scales:{x:{ticks:{color:"#b8b5a6",maxRotation:20},grid:{color:"#1a1a17"}},y:{ticks:{color:"#b8b5a6",callback:v=>v+"%"},grid:{color:"#1a1a17"},beginAtZero:true,max:100}}}});
   document.getElementById(`punchline-legend-${vid}`).innerHTML=partLabels.map((lbl,i)=>`<div class="pl-legend-item"><div class="pl-dot" style="background:${PART_COLORS[i%PART_COLORS.length]}"></div>${lbl}</div>`).join("");
 }
@@ -435,7 +435,7 @@ const GESTURE_METRICS = [
   {key:"hand_velocity", label:"Hand Separation Velocity", unit:"Normalized distance / second", description:"Rate of change of the distance between hands."},
 ];
 const selectedGestureMetrics = new Set(GESTURE_METRICS.map(metric => metric.key));
-const GESTURE_COLORS = [...PART_COLORS, "#38bdf8", "#f472b6", "#2dd4bf", "#fb923c", "#c084fc"];
+const GESTURE_COLORS = ["#f5e642","#ff8a4c","#60a5fa","#4fffb0","#c084fc"];
 
 function normalizeGestureData(data) {
   if (!data) return null;
