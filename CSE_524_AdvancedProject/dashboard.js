@@ -325,8 +325,8 @@ function renderSegHeatmap(vid,i,seg,color) {
         }}}
       },
       scales:{
-        x:{ticks:{color:"#6b6a5e",maxRotation:20,font:{size:10}},grid:{color:"#0a0a08"}},
-        y:{ticks:{color:"#6b6a5e",callback:v=>v+"%"},grid:{color:"#0a0a08"},beginAtZero:true,max:100}
+        x:{ticks:{color:"#b8b5a6",maxRotation:20,font:{size:10}},grid:{color:"#0a0a08"}},
+        y:{ticks:{color:"#b8b5a6",callback:v=>v+"%"},grid:{color:"#0a0a08"},beginAtZero:true,max:100}
       }
     }
   });
@@ -371,8 +371,8 @@ function renderPunchlineChart(vid,pa) {
   const datasets=partLabels.map((pl,pi)=>({label:pl,data:pa.map(p=>{const seg=p.segments.find(s=>s.label===pl);return(!seg||!seg.found)?0:+(Math.min(1,seg.combined_peak)*100).toFixed(1);}),backgroundColor:PART_COLORS[pi%PART_COLORS.length]+"cc",borderRadius:4}));
   if(punchlineCharts[vid]) punchlineCharts[vid].destroy();
   punchlineCharts[vid]=new Chart(document.getElementById(`chart-punchlines-${vid}`).getContext("2d"),{type:"bar",data:{labels:pLabels,datasets},
-    options:{responsive:true,maintainAspectRatio:true,plugins:{legend:{labels:{color:"#6b6a5e",font:{size:11}}},tooltip:{mode:"index",callbacks:{title:items=>{const pl=pa[items[0]?.dataIndex];return[pl?.label||"",pl?.description||""];},label:ctx2=>{const pl2=ctx2.dataset.label,p=pa[ctx2.dataIndex],sd=p?.segments?.find(s=>s.label===pl2);return(!sd||!sd.found)?`  ${pl2}: not found`:`  ${pl2}: ${ctx2.parsed.y.toFixed(1)}%`;}},bodyFont:{size:11},titleFont:{size:11,weight:"bold"},padding:12,maxWidth:380}},
-    scales:{x:{ticks:{color:"#6b6a5e",maxRotation:20},grid:{color:"#1a1a17"}},y:{ticks:{color:"#6b6a5e",callback:v=>v+"%"},grid:{color:"#1a1a17"},beginAtZero:true,max:100}}}});
+    options:{responsive:true,maintainAspectRatio:true,plugins:{legend:{labels:{color:"#b8b5a6",font:{size:11}}},tooltip:{mode:"index",callbacks:{title:items=>{const pl=pa[items[0]?.dataIndex];return[pl?.label||"",pl?.description||""];},label:ctx2=>{const pl2=ctx2.dataset.label,p=pa[ctx2.dataIndex],sd=p?.segments?.find(s=>s.label===pl2);return(!sd||!sd.found)?`  ${pl2}: not found`:`  ${pl2}: ${ctx2.parsed.y.toFixed(1)}%`;}},bodyFont:{size:11},titleFont:{size:11,weight:"bold"},padding:12,maxWidth:380}},
+    scales:{x:{ticks:{color:"#b8b5a6",maxRotation:20},grid:{color:"#1a1a17"}},y:{ticks:{color:"#b8b5a6",callback:v=>v+"%"},grid:{color:"#1a1a17"},beginAtZero:true,max:100}}}});
   document.getElementById(`punchline-legend-${vid}`).innerHTML=partLabels.map((lbl,i)=>`<div class="pl-legend-item"><div class="pl-dot" style="background:${PART_COLORS[i%PART_COLORS.length]}"></div>${lbl}</div>`).join("");
 }
 

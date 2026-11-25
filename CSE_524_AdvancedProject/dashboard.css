@@ -2,13 +2,13 @@
   --bg:      #0a0a08;
   --surface: #111110;
   --surface2:#1a1a17;
-  --border:  #2a2a25;
+  --border:  #3b3b35;
   --accent:  #f5e642;
   --accent2: #ff6b35;
   --accent3: #4fffb0;
   --accent4: #a78bfa;
   --text:    #e8e6d9;
-  --muted:   #6b6a5e;
+  --muted:   #b8b5a6;
   --red:     #ef4444;
   --gold:    #fbbf24;
 }
@@ -379,4 +379,59 @@ tr:hover td { background:var(--surface2); }
   border-width:1px 0 0;
   border-radius:0;
   background:transparent;
+}
+/* Accessible focus treatment for keyboard and low-vision users. */
+:where(button,input,[tabindex]):focus-visible {
+  outline:3px solid var(--accent);
+  outline-offset:3px;
+}
+/* Readable secondary typography: high contrast and a practical minimum size. */
+.info-modal p,
+.info-modal dd {
+  color:#d8d5c8;
+  font-size:.95rem;
+  line-height:1.75;
+}
+.info-note {
+  color:#e1dece !important;
+  background:rgba(245,230,66,.09);
+}
+.badge,
+.input-card-label,
+.seg-builder-title,
+.section-label,
+.eyebrow {
+  font-size:.72rem;
+}
+.seg-row-header span,
+.winner-stat .lbl,
+.seg-mini-stat .l,
+.mini-card .l,
+th,
+.punchline-table th {
+  font-size:.68rem;
+}
+.chart-sub,
+.chart-explainer,
+.pl-modal-sub,
+.metric-guide-link button,
+.gesture-frame-pair figcaption,
+.gesture-chart-status,
+.gesture-evidence [data-load] {
+  font-size:.8rem;
+  line-height:1.55;
+}
+.gesture-overview-note,
+.gesture-segment-legend,
+.gesture-reprocess,
+.pl-legend-item,
+.pl-modal-footer {
+  font-size:.8rem;
+  line-height:1.6;
+}
+button:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline:3px solid var(--accent) !important;
+  outline-offset:3px !important;
 }
