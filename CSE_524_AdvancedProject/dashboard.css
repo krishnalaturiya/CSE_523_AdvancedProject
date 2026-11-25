@@ -365,3 +365,5 @@ tr:hover td { background:var(--surface2); }
   .inline-graph-header { padding:11px 12px; }
   .inline-graph-body { padding:12px; }
 }
+.chart-explainer { margin:0 0 16px; color:var(--muted); font-size:.78rem; line-height:1.55; }
+.audience-timeline-card canvas { max-height:360px; }

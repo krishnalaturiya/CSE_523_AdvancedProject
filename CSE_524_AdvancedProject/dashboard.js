@@ -153,17 +153,47 @@ function renderAll(vid,data) {
 
 // ── Charts ───────────────────────────────────────────────────────────────────
 
-function renderHeatmapChart(vid,segs,winIdx) {
-  if(charts[vid].heatmap) charts[vid].heatmap.destroy();
-  const ctx=document.getElementById(`chart-heatmaps-${vid}`).getContext("2d");
-  const NOISE=0.035;
-  const addNoise=(raw,pi)=>raw.map((v,j)=>Math.max(0,Math.min(1,(v??0)+Math.sin(pi*17.3+j*3.7)*NOISE)));
-  charts[vid].heatmap=new Chart(ctx,{type:"line",data:{labels:(segs[0]?.heatmap||[]).map((_,i)=>i+1),datasets:segs.map((s,i)=>({label:s.label+(i===winIdx?" 🏆":""),data:addNoise(s.heatmap,i),borderColor:PART_COLORS[i%PART_COLORS.length],backgroundColor:PART_COLORS[i%PART_COLORS.length]+"18",fill:false,tension:0.4,pointRadius:3,borderWidth:i===winIdx?3:1.5}))},
-    options:{responsive:true,maintainAspectRatio:true,interaction:{mode:"index",intersect:false},
-      plugins:{legend:{labels:{color:"#6b6a5e",font:{size:11}}},tooltip:{callbacks:{title:items=>`⏱ Bin ${(items[0]?.dataIndex??0)+1}:`,label:ctx2=>{const i=ctx2.datasetIndex,bi=ctx2.dataIndex,sp=segs[i]?.heatmap_texts?.[bi],pl=segs[i]?.label||`Part ${i+1}`;return(sp&&sp!=="(no speech)")?`  ${pl}: "${sp}"`:` ${pl}: ${((segs[i]?.heatmap?.[bi]??0)*100).toFixed(1)}%`;}},bodyFont:{size:11},titleFont:{size:11,weight:"bold"},maxWidth:420,padding:12}},
-      scales:{x:{ticks:{color:"#6b6a5e",maxTicksLimit:10},grid:{color:"#1a1a17"}},y:{ticks:{color:"#6b6a5e"},grid:{color:"#1a1a17"},beginAtZero:true,max:1}}}});
-}
+const audienceTimelineSegments={id:"audienceTimelineSegments",beforeDatasetsDraw(chart,args,options){
+  const ranges=options.ranges||[];if(!ranges.length)return;
+  const {ctx,chartArea:area,scales:{x}}=chart;ctx.save();ctx.beginPath();ctx.rect(area.left,area.top,area.right-area.left,area.bottom-area.top);ctx.clip();
+  ranges.forEach((range,index)=>{const left=Math.max(area.left,x.getPixelForValue(range.start)),right=Math.min(area.right,x.getPixelForValue(range.end));if(right<=left)return;ctx.fillStyle=index%2===0?"#f5e64208":"#4fffb008";ctx.fillRect(left,area.top,right-left,area.bottom-area.top);});
+  ctx.strokeStyle="#d8d3b5";ctx.lineWidth=1.5;ctx.setLineDash([6,5]);
+  [...new Set(ranges.flatMap(range=>[range.start,range.end]))].forEach(second=>{const pixel=x.getPixelForValue(second);if(pixel<area.left||pixel>area.right)return;ctx.beginPath();ctx.moveTo(pixel,area.top);ctx.lineTo(pixel,area.bottom);ctx.stroke();});
+  ctx.setLineDash([]);ctx.fillStyle="#d3d0bd";ctx.font="600 11px sans-serif";
+  ranges.forEach((range,index)=>{const left=Math.max(area.left,x.getPixelForValue(range.start)),right=Math.min(area.right,x.getPixelForValue(range.end));if(right-left>55)ctx.fillText(range.label,left+6,area.top+14+(index%2)*14,right-left-12);});ctx.restore();
+}};
+Chart.register(audienceTimelineSegments);
 
+function formatVideoTimestamp(seconds){
+  const value=Math.max(0,Math.round(Number(seconds)||0)),hours=Math.floor(value/3600),minutes=Math.floor((value%3600)/60),secs=value%60;
+  return hours?`${hours}:${String(minutes).padStart(2,"0")}:${String(secs).padStart(2,"0")}`:`${minutes}:${String(secs).padStart(2,"0")}`;
+}
+function buildAudienceTimeline(segs){
+  const points=[],ranges=[];let previousEnd=null;
+  segs.forEach((segment,index)=>{const start=Number(segment.start_s),end=Number(segment.end_s),duration=end-start,values=Array.isArray(segment.timeline)&&segment.timeline.length?segment.timeline:(segment.heatmap||[]);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||!values.length)return;
+    if(previousEnd!==null&&start>previousEnd+.001)points.push({x:(previousEnd+start)/2,y:null});
+    const texts=Array.isArray(segment.heatmap_texts)?segment.heatmap_texts:[];
+    values.forEach((value,pointIndex)=>{const progress=(pointIndex+.5)/values.length,transcriptIndex=texts.length?Math.min(texts.length-1,Math.floor(progress*texts.length)):0;
+      points.push({x:start+progress*duration,y:Number.isFinite(Number(value))?Number(value)*100:null,segment:segment.label||`Part ${index+1}`,segmentIndex:index,relativeSecond:progress*duration,transcript:texts[transcriptIndex]||""});});
+    ranges.push({label:segment.label||`Part ${index+1}`,start,end});previousEnd=end;
+  });return{points,ranges};
+}
+function renderHeatmapChart(vid,segs,winIdx){
+  if(charts[vid].heatmap)charts[vid].heatmap.destroy();
+  const canvas=document.getElementById(`chart-heatmaps-${vid}`);if(!canvas)return;
+  const {points,ranges}=buildAudienceTimeline(segs),maxTime=Math.max(1,...ranges.map(range=>range.end));
+  charts[vid].heatmap=new Chart(canvas.getContext("2d"),{type:"line",data:{datasets:[{label:"Relative laughter intensity",data:points,parsing:false,borderColor:"#f5e642",backgroundColor:"#f5e64218",borderWidth:2,pointRadius:0,pointHoverRadius:4,pointHitRadius:10,tension:.18,spanGaps:false,fill:true}]},
+    options:{responsive:true,maintainAspectRatio:true,animation:false,interaction:{mode:"nearest",intersect:false,axis:"x"},
+      plugins:{legend:{display:false},audienceTimelineSegments:{ranges},tooltip:{displayColors:false,callbacks:{
+        title:items=>{const point=items[0]?.raw;return point?`${point.segment} · video ${formatVideoTimestamp(point.x)}`:"";},
+        label:item=>`Relative laughter intensity: ${fmt(item.raw.y,1)}%`,
+        afterLabel:item=>{const point=item.raw,lines=[`Time into performance: ${formatVideoTimestamp(point.relativeSecond)}`];lines.push(point.transcript&&point.transcript!=="(no speech)"?`Speech: "${point.transcript}"`:"Speech: none detected in this interval");return lines;}
+      },bodyFont:{size:12},titleFont:{size:12,weight:"bold"},padding:12}},
+      scales:{x:{type:"linear",min:0,max:maxTime,title:{display:true,text:"Original video time",color:"#c9c6b7",font:{weight:"600"}},ticks:{color:"#aaa99d",maxTicksLimit:12,callback:value=>formatVideoTimestamp(value)},grid:{color:"#24241f"}},
+        y:{beginAtZero:true,max:100,title:{display:true,text:"Relative laughter intensity",color:"#c9c6b7",font:{weight:"600"}},ticks:{color:"#aaa99d",callback:value=>`${value}%`},grid:{color:"#24241f"}}}
+    }});
+}
 function renderSegmentCards(vid,segs,winIdx,gestureData=null) {
   disposeGestureInspectors(vid);
   Object.values(charts[vid].gestureSegs).forEach(chart => chart.destroy());
@@ -539,7 +569,7 @@ const INFO_CONTENT = {
   },
   audience: {
     title: "Audience Reaction Over Time",
-    body: "<p>Shows detected laughter intensity along the original video timeline. Segment boundaries help you see whether the same joke produced a consistent response in each setting.</p>"
+    body: "<p>Shows relative detected laughter intensity on the original video timeline. Dashed vertical lines and labels mark performance boundaries. Hover for the performance name, original timestamp, time within that performance, intensity, and nearby speech.</p><p class='info-note'>Intensity is normalized separately within each performance, so this graph is best for comparing reaction timing and shape. Use the performance metrics to compare absolute outcomes.</p>"
   },
   movement: {
     title: "Movement Over Time",
