@@ -2,14 +2,24 @@ const API_BASE = (window.location.hostname==="localhost"||window.location.hostna
   ? `${window.location.protocol}//${window.location.host}`
   : "http://localhost:8000";
 
-const charts = { 1:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 2:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 3:{compare:null,heatmap:null,segs:{},gestureSegs:{}} };
+const charts = { 1:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 2:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 3:{compare:null,heatmap:null,segs:{},gestureSegs:{}}, 4:{compare:null,heatmap:null,segs:{},gestureSegs:{}} };
 let gestureCharts = {};
 let activeGestureVideo = 1;
 const gestureByVideo = {};
 const gestureRequestIds = {};
-const segmentPunchlines = { 1:[], 2:[], 3:[] };
-const punchlineCharts = { 1:null, 2:null, 3:null };
+const segmentPunchlines = { 1:[], 2:[], 3:[], 4:[] };
+const punchlineCharts = { 1:null, 2:null, 3:null, 4:null };
 const PART_COLORS = ["#f5e642","#ff6b35","#4fffb0","#a78bfa","#ef4444","#fbbf24","#3b82f6"];
+const VIDEO_URLS = {
+  1:"https://www.youtube.com/watch?v=WSx2gqeEyLE",
+  2:"https://www.youtube.com/watch?v=faNCfJL9008",
+  3:"https://www.youtube.com/watch?v=q1GGUSgRvlk"
+};
+
+function videoUrl(vid) {
+  if (VIDEO_URLS[vid]) return VIDEO_URLS[vid];
+  return document.getElementById(`url-input-${vid}`)?.value.trim() || "";
+}
 
 const DEFAULTS = {
   1:[
@@ -32,7 +42,8 @@ const DEFAULTS = {
     {label:"Nashville",start_s:547,end_s:950},
     {label:"Pittsburgh",start_s:950,end_s:1141},
     {label:"Cleveland 2",start_s:1141,end_s:1383},
-  ]
+  ],
+  4:[]
 };
 
 // ── Segment row builder ──────────────────────────────────────────────────────
@@ -76,23 +87,29 @@ function switchTab(n) {
   document.getElementById(`tab-btn-${n}`).classList.add("active");
 }
 
-window.addEventListener("DOMContentLoaded",()=>{ buildDefaultRows(1); buildDefaultRows(2); buildDefaultRows(3); renderGestureChart(null); });
+window.addEventListener("DOMContentLoaded",()=>{
+  [1,2,3,4].forEach(vid=>buildDefaultRows(vid));
+  if(!DEFAULTS[4].length) appendSegRow(4,"Part 1",0,60);
+  renderGestureChart(null);
+  document.addEventListener("keydown",event=>{ if(event.key==="Escape") closeInfoModal(); });
+});
 
 // ── Analysis fetch ───────────────────────────────────────────────────────────
 
 async function runAnalysis(vid) {
-  const customUrl=document.getElementById(`url-input-${vid}`).value.trim();
+  const customUrl=videoUrl(vid);
   const segs=getSegments(vid);
   const errEl=document.getElementById(`error-box-${vid}`);
   errEl.classList.remove("visible");
 
-  if(!segs.length){errEl.textContent="⚠ Add at least one valid segment (end > start).";errEl.classList.add("visible");return;}
+  if(!customUrl){errEl.textContent="Add a YouTube URL before starting the analysis.";errEl.classList.add("visible");return;}
+  if(!segs.length){errEl.textContent="Add at least one valid segment (end > start).";errEl.classList.add("visible");return;}
 
   setStatus(vid,"Running audio + gesture analysis…","Whisper + YAMNet + MediaPipe running in parallel. First run takes 10–25 min.");
   document.getElementById(`analyze-btn-${vid}`).disabled=true;
 
   try {
-    const url=customUrl||(vid===3?"https://www.youtube.com/watch?v=q1GGUSgRvlk":vid===2?"https://www.youtube.com/watch?v=faNCfJL9008":"https://www.youtube.com/watch?v=WSx2gqeEyLE");
+    const url=customUrl;
     const form=new FormData(); form.append("url",url); form.append("segments",JSON.stringify(segs));
     form.append("force_gesture", document.getElementById(`force-gesture-${vid}`)?.checked ? "true" : "false");
     const resp=await fetch(`${API_BASE}/api/analyze/full`,{method:"POST",body:form});
@@ -199,17 +216,9 @@ function renderSegmentCards(vid,segs,winIdx,gestureData=null) {
       renderSegmentGestureChart(vid,i,gestureData);
     },60);
   });
-  // Metric legend — once after all cards
-  const legend = document.createElement("div"); legend.className="metric-legend";
-  legend.innerHTML=`
-    <div class="metric-legend-title">Metric Descriptions</div>
-    <div class="metric-legend-body">
-      <div><span>Laugh Events</span> — distinct contiguous laughter bursts YAMNet detected.</div>
-      <div><span>Avg Latency</span> — gap between joke end and laughter start. Longer = more cognitive processing.</div>
-      <div><span>Setup Words</span> — avg word count of speech in 8s window before each laugh.</div>
-      <div><span>Coverage</span> — total laugh seconds ÷ segment duration × 100.</div>
-      <div><span>Score</span> — <code>(laughs/min × 4) + (avg intensity × 35) + (avg duration × 5) + 10</code></div>
-    </div>`;
+  const legend = document.createElement("div");
+  legend.className="metric-guide-link";
+  legend.innerHTML=`<button type="button" onclick="openInfoModal('metrics')"><span class="info-button">i</span> What do these performance metrics mean?</button>`;
   grid.appendChild(legend);
 }
 
@@ -372,7 +381,7 @@ function renderSegmentGestureChart(vid, segIdx, gestureData) {
 }
 
 function gestureVideoUrl(vid) {
-  return document.getElementById(`url-input-${vid}`).value.trim() || (vid === 1 ? "https://www.youtube.com/watch?v=WSx2gqeEyLE" : "https://www.youtube.com/watch?v=faNCfJL9008");
+  return videoUrl(vid);
 }
 
 async function loadGestureData(vid=activeGestureVideo) {
@@ -510,4 +519,39 @@ function toggleCollapsible(id, header) {
   const open = body.style.display === 'none';
   body.style.display = open ? 'block' : 'none';
   toggle.style.transform = open ? 'rotate(180deg)' : '';
+}
+
+
+const INFO_CONTENT = {
+  metrics: {
+    title: "Performance metrics",
+    body: '<dl class="info-list"><dt>Laugh Events</dt><dd>Separate, continuous laughter bursts detected by YAMNet.</dd><dt>Average Latency</dt><dd>Time between the end of a joke and the start of laughter. A longer gap can indicate that the audience needed more time to process the joke.</dd><dt>Setup Words</dt><dd>Average number of spoken words in the eight seconds before each laugh.</dd><dt>Coverage</dt><dd>Total seconds containing laughter divided by the performance duration, shown as a percentage.</dd><dt>Score</dt><dd>A comparison aid calculated from laugh rate, average intensity, average duration, and a fixed 10-point baseline. The result is capped at 100.</dd></dl><p class="info-note">These values are model estimates. Use them to compare performances and confirm important moments by watching the video.</p>'
+  },
+  punchlines: {
+    title: "Punchline Comparison",
+    body: "<p>Compares the audience response after each matched punchline across performances. Higher bars indicate a stronger detected combination of laughter and applause.</p>"
+  },
+  audience: {
+    title: "Audience Reaction Over Time",
+    body: "<p>Shows detected laughter intensity along the original video timeline. Segment boundaries help you see whether the same joke produced a consistent response in each setting.</p>"
+  },
+  movement: {
+    title: "Movement Over Time",
+    body: "<p>Shows the selected body-movement measurements across the video. Use the checkboxes to focus on one or more delivery features, then click a point to inspect the supporting video frame.</p>"
+  }
+};
+
+function openInfoModal(topic="metrics") {
+  const content=INFO_CONTENT[topic] || INFO_CONTENT.metrics;
+  document.getElementById("info-modal-title").textContent=content.title;
+  document.getElementById("info-modal-body").innerHTML=content.body;
+  document.getElementById("info-modal").classList.add("open");
+  document.body.classList.add("modal-open");
+  document.querySelector(".info-modal-close")?.focus();
+}
+
+function closeInfoModal(event) {
+  if(event && event.target !== document.getElementById("info-modal")) return;
+  document.getElementById("info-modal")?.classList.remove("open");
+  document.body.classList.remove("modal-open");
 }
