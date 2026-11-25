@@ -128,6 +128,29 @@ async function runAnalysis(vid) {
 
 // ── Render all results ───────────────────────────────────────────────────────
 
+function averageMetric(items,reader){const values=items.map(reader).filter(Number.isFinite);return values.length?values.reduce((sum,value)=>sum+value,0)/values.length:null;}
+function averageLaughDuration(segment){const values=(segment.laugh_events||[]).map(event=>Number(event.laugh_duration_s)).filter(Number.isFinite);return values.length?values.reduce((sum,value)=>sum+value,0)/values.length:0;}
+function winnerExplanation(segs,winIdx){
+  const winner=segs[winIdx];if(!winner)return"The analysis did not return enough information to explain this result.";
+  const others=segs.filter((_,index)=>index!==winIdx);if(!others.length)return"This was the only analyzed performance, so there is no comparison group.";
+  const advantages=[];
+  const compareHigher=(value,baseline,minimum,formatter)=>{if(!Number.isFinite(value)||!Number.isFinite(baseline)||baseline<=0||value-baseline<minimum)return;advantages.push({strength:(value-baseline)/baseline,text:formatter(value,baseline)});};
+  compareHigher(Number(winner.laughs_per_minute),averageMetric(others,item=>Number(item.laughs_per_minute)),.25,(value,baseline)=>`${Math.round((value/baseline-1)*100)}% more laughs per minute`);
+  const coverage=Number(winner.laugh_coverage_pct),otherCoverage=averageMetric(others,item=>Number(item.laugh_coverage_pct));if(Number.isFinite(coverage)&&Number.isFinite(otherCoverage)&&coverage-otherCoverage>=.5)advantages.push({strength:(coverage-otherCoverage)/Math.max(5,otherCoverage),text:`${(coverage-otherCoverage).toFixed(1)} percentage points more laughter coverage`});
+  compareHigher(Number(winner.avg_laugh_intensity),averageMetric(others,item=>Number(item.avg_laugh_intensity)),.015,(value,baseline)=>`${Math.round((value/baseline-1)*100)}% stronger average laugh intensity`);
+  compareHigher(averageLaughDuration(winner),averageMetric(others,averageLaughDuration),.1,(value,baseline)=>`laughs lasting ${(value-baseline).toFixed(1)} seconds longer on average`);
+  const latency=Number(winner.avg_laugh_latency_s),otherLatency=averageMetric(others,item=>Number(item.avg_laugh_latency_s));if(Number.isFinite(latency)&&Number.isFinite(otherLatency)&&otherLatency-latency>=.1)advantages.push({strength:(otherLatency-latency)/Math.max(.5,otherLatency),text:`an audience response ${(otherLatency-latency).toFixed(1)} seconds faster`});
+  advantages.sort((a,b)=>b.strength-a.strength);
+  if(!advantages.length)return `${winner.label} had the highest combined comedy score, although its individual reaction metrics were close to the other performances.`;
+  const selected=advantages.slice(0,3).map(item=>item.text),detail=selected.length===1?selected[0]:selected.length===2?`${selected[0]} and ${selected[1]}`:`${selected[0]}, ${selected[1]}, and ${selected[2]}`;
+  return `Compared with the other performances, ${winner.label} produced ${detail}.`;
+}
+function renderWinnerExplanation(vid,segs,winIdx){
+  const banner=document.getElementById(`winner-banner-${vid}`);let panel=document.getElementById(`winner-explanation-${vid}`);
+  if(!panel){panel=document.createElement("section");panel.id=`winner-explanation-${vid}`;panel.className="winner-explanation";banner.insertAdjacentElement("afterend",panel);}
+  panel.innerHTML=`<div class="winner-explanation-icon">Why</div><div><h3>Why this delivery performed best</h3><p></p><span>Comparison uses the average of the other analyzed performances.</span></div>`;
+  panel.querySelector("p").textContent=winnerExplanation(segs,winIdx);
+}
 function renderAll(vid,data) {
   const segs=data.segments||[], winIdx=data.overall_winner_index??0;
   analyzedVideos.add(vid);
@@ -139,6 +162,7 @@ function renderAll(vid,data) {
   document.getElementById(`winner-lpm-${vid}`).textContent=fmt(w.laughs_per_minute,1);
   document.getElementById(`winner-coverage-${vid}`).textContent=fmt(w.laugh_coverage_pct,1)+"%";
   document.getElementById(`winner-score-${vid}`).textContent=w.comedy_score??"—";
+  renderWinnerExplanation(vid,segs,winIdx);
   renderHeatmapChart(vid,segs,winIdx);
   if(!window._lastSegData) window._lastSegData={};
   window._lastSegData[vid]={segs,winIdx};
