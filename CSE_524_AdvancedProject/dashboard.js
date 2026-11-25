@@ -197,15 +197,21 @@ function renderSegmentCards(vid,segs,winIdx,gestureData=null) {
             : `<div class="seg-video-none">⏳ Video clip not available — clips are generated during analysis</div>`
           }
         </div>
-        <div class="chart-box"><h4>Audience Reaction Per Punchline</h4><canvas id="hm-${vid}-${i}"></canvas></div>
+        <div class="chart-box collapsible-graph"><div class="inline-graph-header" onclick="toggleCollapsible('audience-punchline-${vid}-${i}', this)"><h4>Audience Response by Punchline</h4><span class="coll-toggle" aria-hidden="true">▼</span><button class="info-button" type="button" aria-label="About audience response by punchline" onclick="event.stopPropagation();openInfoModal('punchlines')">i</button></div><div class="inline-graph-body" id="audience-punchline-${vid}-${i}" style="display:block"><canvas id="hm-${vid}-${i}"></canvas></div></div>
         <div class="events-wrap">
           <table><thead><tr><th>#</th><th>Time</th><th>Duration</th><th>Intensity</th><th>Latency</th><th>Matched Punchline</th></tr></thead>
           <tbody id="tbody-${vid}-${i}"></tbody></table>
         </div>
-        <div class="gesture-segment-panel" style="margin-top:20px;padding-top:16px;border-top:1px solid #1a1a17">
-          <div style="font-size:0.72rem;color:var(--muted);font-family:'DM Mono',monospace;margin-bottom:10px">Movement Metrics — 5 Metrics per Second</div>
-          <div class="gesture-metrics-grid" id="gesture-charts-${vid}-${i}"></div>
-          <div id="gesture-chart-status-${vid}-${i}" style="font-size:0.7rem;color:#555;margin-top:4px;font-family:'DM Mono',monospace"></div>
+        <div class="gesture-segment-panel collapsible-graph" style="margin-top:20px">
+          <div class="inline-graph-header" onclick="toggleCollapsible('segment-movement-${vid}-${i}', this)">
+            <h4>Movement During This Performance</h4>
+            <span class="coll-toggle" aria-hidden="true">▼</span>
+            <button class="info-button" type="button" aria-label="About movement graph" onclick="event.stopPropagation();openInfoModal('movement')">i</button>
+          </div>
+          <div class="inline-graph-body" id="segment-movement-${vid}-${i}" style="display:block">
+            <div class="gesture-metrics-grid" id="gesture-charts-${vid}-${i}"></div>
+            <div id="gesture-chart-status-${vid}-${i}" class="gesture-chart-status"></div>
+          </div>
         </div>
       </div>`;
     grid.appendChild(card);

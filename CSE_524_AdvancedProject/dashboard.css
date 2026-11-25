@@ -284,3 +284,84 @@ tr:hover td { background:var(--surface2); }
 .metric-guide-link button:hover { color:var(--accent); }
 @media(max-width:900px){ .tab-bar{grid-template-columns:repeat(2,1fr);} }
 @media(max-width:600px){ .tab-bar{grid-template-columns:1fr;} .case-study-header{align-items:flex-start;flex-direction:column;} .saved-badge{white-space:normal;} }
+
+
+/* Clear, consistent graph headings */
+.graph-section-header {
+  min-height:56px;
+  padding:14px 16px;
+  border:1px solid var(--border);
+  border-radius:var(--radius-sm);
+  background:var(--surface);
+  gap:12px;
+}
+.graph-section-title {
+  flex:1;
+  color:var(--text);
+  font-family:'Syne',sans-serif;
+  font-size:1.05rem;
+  font-weight:700;
+  letter-spacing:.01em;
+}
+.graph-section-header:hover .graph-section-title,
+.collapsible-header:hover .graph-section-title { color:var(--accent); }
+.collapsible-header > .coll-toggle {
+  order:2;
+  margin-left:auto;
+}
+.collapsible-header > .info-button {
+  order:3;
+  margin-left:2px;
+}
+.info-button {
+  width:30px;
+  height:30px;
+  border-color:#5a594f;
+  color:#e8e4ce;
+  background:#22221e;
+  box-shadow:0 0 0 1px rgba(255,255,255,.02);
+}
+.collapsible-graph {
+  padding:0;
+  overflow:hidden;
+  border-radius:var(--radius-sm);
+}
+.inline-graph-header {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-height:52px;
+  padding:12px 16px;
+  border-bottom:1px solid var(--border);
+  background:var(--surface2);
+  cursor:pointer;
+  user-select:none;
+}
+.inline-graph-header h4,
+.chart-box .inline-graph-header h4 {
+  flex:1;
+  margin:0;
+  color:var(--text);
+  font-family:'Syne',sans-serif;
+  font-size:.98rem;
+  font-weight:700;
+  letter-spacing:.01em;
+  text-transform:none;
+}
+.inline-graph-header:hover h4 { color:var(--accent); }
+.inline-graph-header .coll-toggle { order:2; margin-left:auto; }
+.inline-graph-header .info-button { order:3; }
+.inline-graph-body { padding:16px; }
+.gesture-segment-panel .inline-graph-body { padding:18px; }
+.gesture-chart-status {
+  margin-top:8px;
+  color:var(--muted);
+  font:400 .72rem 'DM Mono',monospace;
+}
+.graph-section > .collapsible-body { padding-top:12px; }
+@media(max-width:600px) {
+  .graph-section-title { font-size:.95rem; }
+  .graph-section-header { padding:12px; }
+  .inline-graph-header { padding:11px 12px; }
+  .inline-graph-body { padding:12px; }
+}
