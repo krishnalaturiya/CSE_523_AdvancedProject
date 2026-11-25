@@ -26,7 +26,7 @@ import hashlib
 import re
 
 from analysis import analyze
-from analyze_segments import analyze_video_segments, download_video_file
+from analyze_segments import analyze_video_segments, download_video_file, load_cached_segment_analysis
 from punchline_detector import load_cached_punchlines
 
 logging.basicConfig(
@@ -393,10 +393,19 @@ async def analyze_full(url: str = Form(...), segments: str = Form(...), force_ge
     except Exception as e:
         log.warning(f"[SHARED] Pre-download failed — tasks will download independently: {e}")
 
-    log.info("[AUDIO] Starting audio analysis in thread...")
-    audio_task = asyncio.to_thread(
-        lambda: analyze_video_segments(url=url, segments=segs, out_dir=out_dir, clip_prefix=video_id)
+    cached_audio = await asyncio.to_thread(
+        load_cached_segment_analysis, out_dir, url, segs
     )
+    if cached_audio is not None:
+        log.info("[AUDIO] Reusing complete saved segment analysis")
+        audio_task = asyncio.sleep(0, result=cached_audio)
+        audio_cache_hit = True
+    else:
+        log.info("[AUDIO] Starting audio analysis in thread...")
+        audio_task = asyncio.to_thread(
+            lambda: analyze_video_segments(url=url, segments=segs, out_dir=out_dir, clip_prefix=video_id)
+        )
+        audio_cache_hit = False
 
     log.info("[GESTURE] Starting gesture analysis...")
     gesture_task = _run_gesture(url, segs, video_path=shared_video, force=force_gesture)
@@ -422,6 +431,8 @@ async def analyze_full(url: str = Form(...), segments: str = Form(...), force_ge
         log.info("[GESTURE] Success — merging into response")
         payload = dict(audio_result)
         payload["gesture"] = gesture_result
+
+    payload["audio_cache_hit"] = audio_cache_hit
 
     log.info("=== /api/analyze/full complete ===")
     return JSONResponse(content=payload)

@@ -24,8 +24,72 @@ import librosa
 import logging
 import os
 import subprocess
+import json
+import math
+import tempfile
 
 log = logging.getLogger("laughlab")
+AUDIO_PIPELINE_VERSION = 1
+
+
+def _normalized_segments(segments: List[Dict]) -> List[Dict]:
+    return [
+        {
+            "label": str(segment["label"]),
+            "start_s": float(segment["start_s"]),
+            "end_s": float(segment["end_s"]),
+        }
+        for segment in segments
+    ]
+
+
+def load_cached_segment_analysis(
+    out_dir: str,
+    url: str,
+    segments: List[Dict],
+    whisper_model: str = "small",
+    laugh_threshold: float = 0.25,
+) -> Optional[Dict]:
+    """Return a complete audio result only when its inputs exactly match."""
+    path = os.path.join(out_dir, "segment_analysis.json")
+    try:
+        with open(path, encoding="utf-8") as stream:
+            cached = json.load(stream)
+        metadata = cached["cache_metadata"]
+        if metadata.get("pipeline_version") != AUDIO_PIPELINE_VERSION:
+            return None
+        if cached.get("url") != url:
+            return None
+        if metadata.get("whisper_model") != whisper_model:
+            return None
+        if not math.isclose(float(metadata.get("laugh_threshold")), float(laugh_threshold), abs_tol=1e-12):
+            return None
+        if metadata.get("segments") != _normalized_segments(segments):
+            return None
+        if len(cached.get("segments", [])) != len(segments):
+            return None
+        return cached
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def _write_segment_analysis(path: str, payload: Dict) -> None:
+    """Atomically replace the saved result so interrupted runs keep the old cache."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix="segment-analysis-", suffix=".json", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, indent=2, default=str)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
 
 
 def download_video_file(url: str, out_dir: str) -> Optional[str]:
@@ -351,15 +415,19 @@ def analyze_video_segments(
         punchline_results = []
 
     log.info(f"[AUDIO] All segments processed. Writing segment_analysis.json to {out_dir}")
-    import json
     out = {
         "url": url,
         "segments": [r.__dict__ for r in results],
         "overall_winner_index": next((i for i, r in enumerate(results) if r.winner), 0),
         "punchline_analysis": punchline_results,
+        "cache_metadata": {
+            "pipeline_version": AUDIO_PIPELINE_VERSION,
+            "whisper_model": whisper_model,
+            "laugh_threshold": float(laugh_threshold),
+            "segments": _normalized_segments(segments),
+        },
     }
-    with open(os.path.join(out_dir, "segment_analysis.json"), "w") as f:
-        json.dump(out, f, indent=2, default=str)
+    _write_segment_analysis(os.path.join(out_dir, "segment_analysis.json"), out)
 
     log.info(f"[AUDIO] Done. Winner: {results[best_idx].label}")
     print(f"\n✅ Segment analysis complete. Winner: {results[best_idx].label}")
