@@ -80,11 +80,15 @@ VIDEO3_SEGMENTS = [
 # never collide. Any non-default URL goes to SHARED_OUT_DIR ("custom").
 # /api/analyze/full downloads the MP4 here once so the audio task and the gesture
 # subprocess (--video-file) don't make two simultaneous yt-dlp requests.
-SHARED_OUT_DIR = "C:\\tmp\\laughlab_full"
+MEDIA_CACHE_ROOT = os.environ.get(
+    "LAUGHLAB_MEDIA_CACHE_DIR",
+    os.path.join(tempfile.gettempdir(), "laughlab_media"),
+)
+SHARED_OUT_DIR = os.path.join(MEDIA_CACHE_ROOT, "custom")
 OUT_DIRS = {
-    "video1": "C:\\tmp\\laughlab_segments",
-    "video2": "C:\\tmp\\laughlab_video2",
-    "video3": "C:\\tmp\\laughlab_video3",
+    "video1": os.path.join(MEDIA_CACHE_ROOT, "video1"),
+    "video2": os.path.join(MEDIA_CACHE_ROOT, "video2"),
+    "video3": os.path.join(MEDIA_CACHE_ROOT, "video3"),
     "custom": SHARED_OUT_DIR,
 }
 URL_TO_ID = {DEFAULT_VIDEO_URL: "video1", VIDEO2_URL: "video2", VIDEO3_URL: "video3"}
@@ -297,7 +301,7 @@ async def analyze_segments_default():
         result = analyze_video_segments(
             url=DEFAULT_VIDEO_URL,
             segments=DEFAULT_SEGMENTS,
-            out_dir="C:\\tmp\\laughlab_segments",
+            out_dir=OUT_DIRS["video1"],
             laugh_threshold=0.15,
             clip_prefix="video1",
         )
@@ -311,7 +315,7 @@ async def analyze_segments_video2():
         result = analyze_video_segments(
             url=VIDEO2_URL,
             segments=VIDEO2_SEGMENTS,
-            out_dir="C:\\tmp\\laughlab_video2",
+            out_dir=OUT_DIRS["video2"],
             laugh_threshold=0.15,
             clip_prefix="video2",
         )
@@ -450,7 +454,7 @@ async def analyze_upload(file: UploadFile = File(...)):
 
 @app.get("/api/punchlines/video1")
 async def get_punchlines_video1():
-    cache_path = os.path.join("C:\\tmp\\laughlab_segments", "segment_analysis.json")
+    cache_path = os.path.join(OUT_DIRS["video1"], "segment_analysis.json")
     if not os.path.exists(cache_path):
         raise HTTPException(status_code=404, detail="Run /api/analyze/segments first.")
     with open(cache_path) as f:
@@ -462,7 +466,7 @@ async def get_punchlines_video1():
 
 @app.get("/api/punchlines/video2")
 async def get_punchlines_video2():
-    cache_path = os.path.join("C:\\tmp\\laughlab_video2", "segment_analysis.json")
+    cache_path = os.path.join(OUT_DIRS["video2"], "segment_analysis.json")
     if not os.path.exists(cache_path):
         raise HTTPException(status_code=404, detail="Run /api/analyze/segments/video2 first.")
     with open(cache_path) as f:
