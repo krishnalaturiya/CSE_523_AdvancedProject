@@ -371,7 +371,7 @@ function renderPunchlineChart(vid,pa) {
   const datasets=partLabels.map((pl,pi)=>({label:pl,data:pa.map(p=>{const seg=p.segments.find(s=>s.label===pl);return(!seg||!seg.found)?0:+(Math.min(1,seg.combined_peak)*100).toFixed(1);}),backgroundColor:PART_COLORS[pi%PART_COLORS.length]+"cc",borderRadius:4}));
   if(punchlineCharts[vid]) punchlineCharts[vid].destroy();
   punchlineCharts[vid]=new Chart(document.getElementById(`chart-punchlines-${vid}`).getContext("2d"),{type:"bar",data:{labels:pLabels,datasets},
-    options:{responsive:true,maintainAspectRatio:true,plugins:{legend:{labels:{color:"#b8b5a6",font:{size:11}}},tooltip:{mode:"index",callbacks:{title:items=>{const pl=pa[items[0]?.dataIndex];return[pl?.label||"",pl?.description||""];},label:ctx2=>{const pl2=ctx2.dataset.label,p=pa[ctx2.dataIndex],sd=p?.segments?.find(s=>s.label===pl2);return(!sd||!sd.found)?`  ${pl2}: not found`:`  ${pl2}: ${ctx2.parsed.y.toFixed(1)}%`;}},bodyFont:{size:11},titleFont:{size:11,weight:"bold"},padding:12,maxWidth:380}},
+    options:{responsive:true,maintainAspectRatio:true,plugins:{legend:{labels:{color:"#b8b5a6",font:{size:11}}},tooltip:{mode:"index",callbacks:{title:items=>{const pl=pa[items[0]?.dataIndex];return[pl?.label||"Punchline",pl?.description||""];},label:ctx2=>{const performance=ctx2.dataset.label,punchline=pa[ctx2.dataIndex],result=punchline?.segments?.find(segment=>segment.label===performance);if(!result||!result.found)return `${performance}: punchline not found`;return[`${performance}`,`Combined response: ${ctx2.parsed.y.toFixed(1)}%`,`Laughter: ${(Number(result.laugh_peak||0)*100).toFixed(1)}%`,`Applause: ${(Number(result.applause_peak||0)*100).toFixed(1)}%`];}},bodyFont:{size:12},titleFont:{size:12,weight:"bold"},padding:12,maxWidth:420}},
     scales:{x:{ticks:{color:"#b8b5a6",maxRotation:20},grid:{color:"#1a1a17"}},y:{ticks:{color:"#b8b5a6",callback:v=>v+"%"},grid:{color:"#1a1a17"},beginAtZero:true,max:100}}}});
   document.getElementById(`punchline-legend-${vid}`).innerHTML=partLabels.map((lbl,i)=>`<div class="pl-legend-item"><div class="pl-dot" style="background:${PART_COLORS[i%PART_COLORS.length]}"></div>${lbl}</div>`).join("");
 }
@@ -532,8 +532,9 @@ function renderGestureChart(data, error=null) {
     options:{responsive:true, maintainAspectRatio:false, animation:false,
       interaction:{mode:"nearest", intersect:false},
       plugins:{gestureSegments:{ranges:normalized.segment_ranges || []}, legend:{display:false}, tooltip:{callbacks:{
-        title:items => `Video second ${items[0]?.raw?.videoSecond ?? ""} · ${items[0]?.raw?.segment ?? ""}`,
-        label:ctx => `${ctx.dataset.label}: ${ctx.raw.y == null ? "Unavailable" : ctx.dataset.metricKey === "hands_detected" ? ctx.raw.y : ctx.raw.y.toFixed(4)} (${ctx.dataset.metricUnit})`,
+        title:items => {const point=items[0]?.raw;return `${point?.segment ?? "Full video"} · ${formatVideoTimestamp(point?.videoSecond)}`;},
+        label:ctx => `${ctx.dataset.label}: ${ctx.raw.y == null ? "Unavailable" : ctx.dataset.metricKey === "hands_detected" ? ctx.raw.y : ctx.raw.y.toFixed(4)}`,
+        afterLabel:ctx => [`Unit: ${ctx.dataset.metricUnit}`,"Open this performance card to inspect supporting frames."],
       }}},
       scales:{
         x:{type:"linear", min:0, max:normalized.metadata.duration_s, title:{display:true,text:"Video time (seconds)",color:"#aaa99d"},ticks:{color:"#aaa99d"},grid:{color:"#24241f"}},

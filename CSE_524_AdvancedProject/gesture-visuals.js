@@ -47,7 +47,7 @@ function renderGestureInspector(vid, segIdx, data) {
       <div class="gesture-frame-controls" hidden><button type="button" data-step="-1" aria-label="Previous frame">Previous frame</button><input type="range" min="0" max="0" value="0" aria-label="Frame within this second"><button type="button" data-step="1" aria-label="Next frame">Next frame</button></div>
       <p class="gesture-overview-note" data-quality>Landmarks show the saved detector estimates. Low-visibility body points are red; hand confidence is not provided by this pipeline. Velocity evidence includes its preceding tracked frame.</p>
     </div></div>`;
-  const datasets = GESTURE_METRICS.map((metric,i) => ({label:metric.label,metricKey:metric.key,
+  const datasets = GESTURE_METRICS.map((metric,i) => ({label:metric.label,metricKey:metric.key,metricUnit:metric.unit,
     data:rows.map(row => ({x:row.second,y:Number.isFinite(row[metric.key])?row[metric.key]:null})),
     borderColor:GESTURE_COLORS[i],borderWidth:1.7,pointRadius:1,pointHitRadius:8,tension:0,
     spanGaps:false,hidden:!state.selected.has(metric.key),stepped:metric.key==='hands_detected',
@@ -66,7 +66,7 @@ function renderGestureInspector(vid, segIdx, data) {
       interaction:{mode:'nearest',intersect:false},
       onHover:(event,elements,chart)=>inspect(event,elements,chart,false),
       onClick:(event,elements,chart)=>inspect(event,elements,chart,true),
-      plugins:{legend:{display:false},tooltip:{callbacks:{title:items=>`Video second ${items[0]?.parsed.x}`,label:item=>`${item.dataset.label}: ${fmt(item.parsed.y,4)} (per-second summary)`}}},
+      plugins:{legend:{display:false},tooltip:{callbacks:{title:items=>`${formatVideoTimestamp(items[0]?.parsed.x)} · performance frame evidence`,label:item=>`${item.dataset.label}: ${fmt(item.parsed.y,4)}`,afterLabel:item=>[`Unit: ${item.dataset.metricUnit}`,"Click this point to pin its supporting frame."]}}},
       scales:{x:{type:'linear',title:{display:true,text:'Original video time (seconds)',color:'#aaa99d'},ticks:{color:'#aaa99d'},grid:{color:'#24241f'}},
         y:{beginAtZero:true,title:{display:true,text:'Normalized value / rate',color:'#aaa99d'},ticks:{color:'#aaa99d'},grid:{color:'#24241f'}},
         yCount:{position:'right',beginAtZero:true,display:false,title:{display:true,text:'Hand count',color:'#aaa99d'},ticks:{precision:0,color:'#aaa99d'},grid:{drawOnChartArea:false}}}}});
