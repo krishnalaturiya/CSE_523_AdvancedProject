@@ -435,3 +435,11 @@ input:focus-visible,
   outline:3px solid var(--accent) !important;
   outline-offset:3px !important;
 }
+
+.advanced-options { margin:16px 0 4px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg); }
+.advanced-options summary { padding:12px 14px; color:var(--muted); cursor:pointer; font-size:.82rem; font-weight:700; }
+.advanced-options summary:hover { color:var(--text); }
+.advanced-options-body { padding:0 14px 14px; border-top:1px solid var(--border); }
+.advanced-options .gesture-reprocess { margin:13px 0 5px; color:var(--text); }
+.advanced-options .gesture-reprocess input { width:16px; height:16px; margin-right:7px; accent-color:var(--accent); vertical-align:middle; }
+.advanced-options p { color:var(--muted); font-size:.78rem; line-height:1.55; }
