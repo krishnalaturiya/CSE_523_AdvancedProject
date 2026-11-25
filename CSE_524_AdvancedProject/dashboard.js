@@ -183,7 +183,7 @@ function renderHeatmapChart(vid,segs,winIdx){
   if(charts[vid].heatmap)charts[vid].heatmap.destroy();
   const canvas=document.getElementById(`chart-heatmaps-${vid}`);if(!canvas)return;
   const {points,ranges}=buildAudienceTimeline(segs),maxTime=Math.max(1,...ranges.map(range=>range.end));
-  charts[vid].heatmap=new Chart(canvas.getContext("2d"),{type:"line",data:{datasets:[{label:"Relative laughter intensity",data:points,parsing:false,borderColor:"#f5e642",backgroundColor:"#f5e64218",borderWidth:2,pointRadius:0,pointHoverRadius:4,pointHitRadius:10,tension:.18,spanGaps:false,fill:true}]},
+  charts[vid].heatmap=new Chart(canvas.getContext("2d"),{type:"line",data:{datasets:[{label:"Relative laughter intensity",data:points,parsing:false,borderColor:"#f5e642",backgroundColor:"#f5e64218",borderWidth:2,pointRadius:0,pointHoverRadius:4,pointHitRadius:10,tension:.4,cubicInterpolationMode:"monotone",borderCapStyle:"round",borderJoinStyle:"round",spanGaps:false,fill:false}]},
     options:{responsive:true,maintainAspectRatio:true,animation:false,interaction:{mode:"nearest",intersect:false,axis:"x"},
       plugins:{legend:{display:false},audienceTimelineSegments:{ranges},tooltip:{displayColors:false,callbacks:{
         title:items=>{const point=items[0]?.raw;return point?`${point.segment} · video ${formatVideoTimestamp(point.x)}`:"";},
