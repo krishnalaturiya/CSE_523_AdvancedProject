@@ -223,7 +223,7 @@ function buildAudienceTimeline(segs){
 }function renderHeatmapChart(vid,segs,winIdx){
   if(charts[vid].heatmap)charts[vid].heatmap.destroy();
   const canvas=document.getElementById(`chart-heatmaps-${vid}`);if(!canvas)return;
-  const {points,ranges,maxResponse}=buildAudienceTimeline(segs),maxTime=Math.max(1,...ranges.map(range=>range.end)),yMax=Math.min(100,Math.max(20,Math.ceil(maxResponse/10)*10));
+  const {points,ranges,maxResponse}=buildAudienceTimeline(segs),minTime=Math.min(...ranges.map(range=>range.start)),maxTime=Math.max(...ranges.map(range=>range.end)),yMax=Math.min(100,Math.max(20,Math.ceil(maxResponse/10)*10));
   charts[vid].heatmap=new Chart(canvas.getContext("2d"),{type:"line",data:{datasets:[{label:"5-second audience response",data:points,parsing:false,borderColor:"#f5e642",backgroundColor:"#f5e64218",borderWidth:2,pointRadius:0,pointHoverRadius:4,pointHitRadius:10,tension:.4,cubicInterpolationMode:"monotone",borderCapStyle:"round",borderJoinStyle:"round",spanGaps:false,fill:false}]},
     options:{responsive:true,maintainAspectRatio:true,animation:false,interaction:{mode:"nearest",intersect:false,axis:"x"},
       plugins:{legend:{display:false},audienceTimelineSegments:{ranges},tooltip:{displayColors:false,callbacks:{
@@ -231,7 +231,7 @@ function buildAudienceTimeline(segs){
         label:item=>`5-second audience response: ${fmt(item.raw.y,1)}%`,
         afterLabel:item=>{const point=item.raw,lines=[`Time into performance: ${formatVideoTimestamp(point.relativeSecond)}`,`Laugh events in this 5-second window: ${point.eventCount}`];lines.push(point.transcript&&point.transcript!=="(no speech)"?`Speech: "${point.transcript}"`:"Speech: none detected in this interval");return lines;}
       },bodyFont:{size:12},titleFont:{size:12,weight:"bold"},padding:12}},
-      scales:{x:{type:"linear",min:0,max:maxTime,title:{display:true,text:"Original video time",color:"#c9c6b7",font:{weight:"600"}},ticks:{color:"#aaa99d",maxTicksLimit:12,callback:value=>formatVideoTimestamp(value)},grid:{color:"#24241f"}},
+      scales:{x:{type:"linear",min:Number.isFinite(minTime)?minTime:0,max:Number.isFinite(maxTime)?maxTime:1,title:{display:true,text:"Original video time",color:"#c9c6b7",font:{weight:"600"}},ticks:{color:"#aaa99d",maxTicksLimit:12,callback:value=>formatVideoTimestamp(value)},grid:{color:"#24241f"}},
         y:{beginAtZero:true,max:yMax,title:{display:true,text:"5-second audience response",color:"#c9c6b7",font:{weight:"600"}},ticks:{color:"#aaa99d",callback:value=>`${value}%`},grid:{color:"#24241f"}}}
     }});
 }
@@ -286,7 +286,6 @@ function renderSegmentCards(vid,segs,winIdx,gestureData=null) {
         </div>
       </div>`;
     grid.appendChild(card);
-    if(isW) toggleSeg(id);
     setTimeout(()=>{
       renderSegHeatmap(vid,i,seg,color);
       renderEventsTable(vid,i,seg.laugh_events,segmentPunchlines[vid],seg.start_s);
@@ -540,6 +539,9 @@ function renderGestureChart(data, error=null) {
     hidden:!selectedGestureMetrics.has(metric.key),
     yAxisID:metric.key === "hands_detected" ? "yCount" : "y",
   }));
+  const selectedRanges=(normalized.segment_ranges || []).filter(range=>Number.isFinite(Number(range.start))&&Number.isFinite(Number(range.end))&&Number(range.end)>Number(range.start));
+  const firstSelectedSecond=selectedRanges.length?Math.min(...selectedRanges.map(range=>Number(range.start))):timeline[0]?.row.second??0;
+  const lastSelectedSecond=selectedRanges.length?Math.max(...selectedRanges.map(range=>Number(range.end))):timeline.at(-1)?.row.second??normalized.metadata.duration_s??1;
   gestureCharts.overview = new Chart(document.getElementById("chart-gesture").getContext("2d"), {
     type:"line", data:{datasets},
     options:{responsive:true, maintainAspectRatio:false, animation:false,
@@ -550,7 +552,7 @@ function renderGestureChart(data, error=null) {
         afterLabel:ctx => [`Unit: ${ctx.dataset.metricUnit}`,"Open this performance card to inspect supporting frames."],
       }}},
       scales:{
-        x:{type:"linear", min:0, max:normalized.metadata.duration_s, title:{display:true,text:"Video time (seconds)",color:"#aaa99d"},ticks:{color:"#aaa99d"},grid:{color:"#24241f"}},
+        x:{type:"linear", min:firstSelectedSecond, max:lastSelectedSecond, title:{display:true,text:"Original video time",color:"#aaa99d"},ticks:{color:"#aaa99d",callback:value=>formatVideoTimestamp(value)},grid:{color:"#24241f"}},
         y:{beginAtZero:true,title:{display:true,text:"Normalized value / rate",color:"#aaa99d"},ticks:{color:"#aaa99d"},grid:{color:"#24241f"}},
         yCount:{position:"right",beginAtZero:true,display:selectedGestureMetrics.has("hands_detected"),title:{display:true,text:"Hand count",color:"#aaa99d"},ticks:{color:"#aaa99d",precision:0},grid:{drawOnChartArea:false}},
       },
