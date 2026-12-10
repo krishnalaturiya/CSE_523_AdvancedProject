@@ -242,6 +242,8 @@ tr:hover td { background:var(--surface2); }
 .gesture-inspector .gesture-metric-options { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
 .gesture-segment-chart { position:relative; height:320px; margin:16px 0; }
 .gesture-evidence { border:1px solid var(--border); padding:14px; background:var(--surface); }
+.gesture-evidence[hidden] { display:none; }
+.evidence-toggle[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
 .gesture-evidence [data-values] { font-size:0.8rem; line-height:1.7; margin-bottom:12px; }
 .gesture-evidence [data-load] { color:var(--muted); font-size:0.75rem; align-self:center; }
 .gesture-frame-pair { display:flex; flex-wrap:wrap; gap:12px; }

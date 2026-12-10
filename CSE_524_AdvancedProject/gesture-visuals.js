@@ -33,14 +33,14 @@ function renderGestureInspector(vid, segIdx, data) {
   charts[vid].gestureSegs[key]?.destroy();
   const state = {vid, key, container, rows, url:normalized.metadata.video_url || gestureVideoUrl(vid),
     generation:normalized.metadata.evidence_generation, request:0, imageRequest:0,
-    selected:new Set(['arm_velocity']), pinned:false};
+    selected:new Set(['arm_velocity']), pinned:false, showEvidence:false};
   gestureInspectors.set(key,state);
   container.innerHTML = `<div class="gesture-inspector">
-    <div class="gesture-controls"><button type="button" data-select="all">Select all</button><button type="button" data-select="none">Clear all</button></div>
+    <div class="gesture-controls"><button type="button" data-select="all">Select all</button><button type="button" data-select="none">Clear all</button><button type="button" class="evidence-toggle" data-evidence aria-pressed="false">Show Evidence</button></div>
     <div class="gesture-metric-options">${GESTURE_METRICS.map((metric,i) => `<label title="${metric.description}"><input type="checkbox" value="${metric.key}" ${state.selected.has(metric.key)?'checked':''}><span class="gesture-color" style="background:${GESTURE_COLORS[i]}"></span>${metric.label}</label>`).join('')}</div>
-    <p class="gesture-overview-note">Hover over a line for frame evidence. Click a point to pin it, then use the frame slider. Each chart point summarizes one second; frame values may differ.</p>
+    <p class="gesture-overview-note">Turn on Show Evidence to inspect annotated frames. Each chart point summarizes one second; frame values may differ.</p>
     <div class="gesture-segment-chart"><canvas></canvas></div>
-    <div class="gesture-evidence" aria-label="Frame evidence">
+    <div class="gesture-evidence" aria-label="Frame evidence" hidden>
       <div class="gesture-controls"><button type="button" data-pin disabled aria-pressed="false">Pin preview</button><span data-load role="status">Hover over a plotted line to inspect its landmarks.</span></div>
       <div data-values></div>
       <div class="gesture-frame-pair"><figure><canvas data-frame></canvas><figcaption data-current-caption>Current frame</figcaption></figure><figure data-previous-wrap hidden><canvas data-previous></canvas><figcaption data-previous-caption>Previous tracked frame</figcaption></figure></div>
@@ -53,7 +53,7 @@ function renderGestureInspector(vid, segIdx, data) {
     spanGaps:false,hidden:!state.selected.has(metric.key),stepped:metric.key==='hands_detected',
     yAxisID:metric.key==='hands_detected'?'yCount':'y'}));
   const inspect = (event,elements,chart,pin) => {
-    if (state.pinned && !pin) return;
+    if (!state.showEvidence || (state.pinned && !pin)) return;
     if (!elements.length) { clearTimeout(state.timer); return; }
     const hit=elements[0], dataset=chart.data.datasets[hit.datasetIndex];
     const point=dataset.data[hit.index];
@@ -66,7 +66,7 @@ function renderGestureInspector(vid, segIdx, data) {
       interaction:{mode:'nearest',intersect:false},
       onHover:(event,elements,chart)=>inspect(event,elements,chart,false),
       onClick:(event,elements,chart)=>inspect(event,elements,chart,true),
-      plugins:{legend:{display:false},tooltip:{callbacks:{title:items=>`${formatVideoTimestamp(items[0]?.parsed.x)} · performance frame evidence`,label:item=>`${item.dataset.label}: ${fmt(item.parsed.y,4)}`,afterLabel:item=>[`Unit: ${item.dataset.metricUnit}`,"Click this point to pin its supporting frame."]}}},
+      plugins:{legend:{display:false},tooltip:{callbacks:{title:items=>`${formatVideoTimestamp(items[0]?.parsed.x)} · performance frame evidence`,label:item=>`${item.dataset.label}: ${fmt(item.parsed.y,4)}`,afterLabel:item=>[`Unit: ${item.dataset.metricUnit}`,state.showEvidence?"Click this point to pin its supporting frame.":"Turn on Show Evidence to inspect the supporting frame."]}}},
       scales:{x:{type:'linear',title:{display:true,text:'Original video time (seconds)',color:'#aaa99d'},ticks:{color:'#aaa99d'},grid:{color:'#24241f'}},
         y:{beginAtZero:true,title:{display:true,text:'Normalized value / rate',color:'#aaa99d'},ticks:{color:'#aaa99d'},grid:{color:'#24241f'}},
         yCount:{position:'right',beginAtZero:true,display:false,title:{display:true,text:'Hand count',color:'#aaa99d'},ticks:{precision:0,color:'#aaa99d'},grid:{drawOnChartArea:false}}}}});
@@ -79,6 +79,7 @@ function renderGestureInspector(vid, segIdx, data) {
     container.querySelectorAll('.gesture-metric-options input').forEach(input=>input.checked=state.selected.has(input.value));
     updateSegmentGestureVisibility(state);
   }));
+  container.querySelector('[data-evidence]').addEventListener('click',()=>setGestureEvidenceVisible(state,!state.showEvidence));
   container.querySelector('[data-pin]').addEventListener('click',()=>setGesturePinned(state,!state.pinned));
   const slider=container.querySelector('input[type=range]');
   slider.addEventListener('input',()=>{setGesturePinned(state,true);drawGestureEvidence(state,Number(slider.value));});
@@ -88,6 +89,19 @@ function renderGestureInspector(vid, segIdx, data) {
     drawGestureEvidence(state,Number(slider.value));
   }));
   if(status)status.textContent=`${rows.length} per-second summaries · One chart with ${GESTURE_METRICS.length} selectable metrics`;
+}
+
+function setGestureEvidenceVisible(state,visible) {
+  state.showEvidence=visible;
+  const button=state.container.querySelector('[data-evidence]');
+  const panel=state.container.querySelector('.gesture-evidence');
+  button.textContent=visible?'Hide Evidence':'Show Evidence';
+  button.setAttribute('aria-pressed',String(visible));
+  panel.hidden=!visible;
+  if(!visible){
+    clearTimeout(state.timer);state.controller?.abort();state.imageController?.abort();
+    state.request++;state.imageRequest++;state.pending=null;setGesturePinned(state,false);
+  }
 }
 
 function updateSegmentGestureVisibility(state) {
@@ -104,6 +118,7 @@ function setGesturePinned(state,pinned) {
 }
 
 function scheduleGestureEvidence(state,second,metric,immediate=false) {
+  if(!state.showEvidence)return;
   if(state.second===second && state.metric===metric && state.evidence) return;
   const pending=`${second}:${metric}`;
   if(!immediate && state.pending===pending)return;
