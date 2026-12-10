@@ -276,6 +276,7 @@ function renderSegmentCards(vid,segs,winIdx,gestureData=null) {
         <div class="gesture-segment-panel collapsible-graph" style="margin-top:20px">
           <div class="inline-graph-header" onclick="toggleCollapsible('segment-movement-${vid}-${i}', this)">
             <h4>Movement During This Performance</h4>
+            <button class="sync-graph-button" type="button" onclick="event.stopPropagation();openSynchronizedGraph('movement-segment',${vid},${i})">Play with Video</button>
             <span class="coll-toggle" aria-hidden="true">▼</span>
             <button class="info-button" type="button" aria-label="About movement graph" onclick="event.stopPropagation();openInfoModal('movement')">i</button>
           </div>

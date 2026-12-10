@@ -91,6 +91,7 @@
       <div class="collapsible-section">
         <div class="collapsible-header" onclick="toggleCollapsible('heatmap-wrap-1', this)">
           <span class="graph-section-title">Audience Reaction Over Time</span>
+          <button class="sync-graph-button" type="button" onclick="event.stopPropagation();openSynchronizedGraph('audience-overview',1)">Play with Video</button>
           <span class="coll-toggle" aria-hidden="true">▼</span>
           <button class="info-button" type="button" aria-label="About audience reaction" onclick="event.stopPropagation();openInfoModal('audience')">i</button>
         </div>
@@ -152,6 +153,7 @@
       <div class="collapsible-section">
         <div class="collapsible-header" onclick="toggleCollapsible('heatmap-wrap-2', this)">
           <span class="graph-section-title">Audience Reaction Over Time</span>
+          <button class="sync-graph-button" type="button" onclick="event.stopPropagation();openSynchronizedGraph('audience-overview',2)">Play with Video</button>
           <span class="coll-toggle" aria-hidden="true">▼</span>
           <button class="info-button" type="button" aria-label="About audience reaction" onclick="event.stopPropagation();openInfoModal('audience')">i</button>
         </div>
@@ -213,6 +215,7 @@
       <div class="collapsible-section">
         <div class="collapsible-header" onclick="toggleCollapsible('heatmap-wrap-3', this)">
           <span class="graph-section-title">Audience Reaction Over Time</span>
+          <button class="sync-graph-button" type="button" onclick="event.stopPropagation();openSynchronizedGraph('audience-overview',3)">Play with Video</button>
           <span class="coll-toggle" aria-hidden="true">▼</span>
           <button class="info-button" type="button" aria-label="About audience reaction" onclick="event.stopPropagation();openInfoModal('audience')">i</button>
         </div>
@@ -276,6 +279,7 @@
       <div class="collapsible-section">
         <div class="collapsible-header" onclick="toggleCollapsible('heatmap-wrap-4', this)">
           <span class="graph-section-title">Audience Reaction Over Time</span>
+          <button class="sync-graph-button" type="button" onclick="event.stopPropagation();openSynchronizedGraph('audience-overview',4)">Play with Video</button>
           <span class="coll-toggle" aria-hidden="true">▼</span>
           <button class="info-button" type="button" aria-label="About audience reaction" onclick="event.stopPropagation();openInfoModal('audience')">i</button>
         </div>
@@ -290,6 +294,7 @@
   <div id="gesture-panel" class="collapsible-section graph-section" style="display:none;margin-top:40px;padding-bottom:48px">
     <div class="collapsible-header graph-section-header" onclick="toggleCollapsible('gesture-overview-wrap', this)">
       <span class="graph-section-title">Movement Over Time</span>
+      <button class="sync-graph-button" type="button" onclick="event.stopPropagation();openSynchronizedGraph('movement-overview',activeGestureVideo)">Play with Video</button>
       <span class="coll-toggle" aria-hidden="true">▼</span>
       <button class="info-button" type="button" aria-label="About movement graph" onclick="event.stopPropagation();openInfoModal('movement')">i</button>
     </div>
@@ -317,6 +322,20 @@
   </div>
 </div>
 
+
+<div class="sync-modal-overlay" id="syncModal" role="presentation" onclick="closeSynchronizedGraph(event)">
+  <section class="sync-modal" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+    <header class="sync-modal-header">
+      <div><div class="eyebrow">Synchronized playback</div><h2 id="syncModalTitle">Graph with Video</h2><p id="syncModalSub"></p></div>
+      <button class="sync-modal-close" type="button" onclick="closeSynchronizedGraph()" aria-label="Close synchronized playback">&times;</button>
+    </header>
+    <div class="sync-layout">
+      <div class="sync-video-panel"><video id="syncVideo" controls playsinline></video><div class="sync-time" id="syncTime">0:00</div></div>
+      <div class="sync-chart-panel"><div class="sync-metric-controls" id="syncMetricControls"></div><div class="sync-chart-wrap"><canvas id="syncChart"></canvas></div><p>Click anywhere on the graph to seek the video to that original timestamp.</p></div>
+    </div>
+  </section>
+</div>
+
 <div class="info-modal-overlay" id="info-modal" role="presentation" onclick="closeInfoModal(event)">
   <section class="info-modal" role="dialog" aria-modal="true" aria-labelledby="info-modal-title">
     <button class="info-modal-close" type="button" onclick="closeInfoModal()" aria-label="Close information">×</button>
@@ -326,6 +345,7 @@
   </section>
 </div>
 <script src="dashboard.js?v=professional-ui-1"></script>
-<script src="gesture-visuals.js?v=presentation-five-1"></script>
+<script src="gesture-visuals.js?v=evidence-toggle-1"></script>
+<script src="sync-playback.js?v=sync-playback-1"></script>
 </body>
 </html>

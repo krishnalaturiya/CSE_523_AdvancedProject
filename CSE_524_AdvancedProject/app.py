@@ -271,7 +271,7 @@ async def _run_gesture(url: str, segs: list, video_path: str = None, force: bool
 def serve_dashboard():
     with open(os.path.join(_HERE, 'dashboard.html'), encoding='utf-8') as stream:
         html = stream.read()
-    for asset in ('dashboard.css', 'dashboard.js', 'gesture-visuals.js'):
+    for asset in ('dashboard.css', 'dashboard.js', 'gesture-visuals.js', 'sync-playback.js'):
         with open(os.path.join(_HERE, asset), 'rb') as stream:
             version = hashlib.sha256(stream.read()).hexdigest()[:12]
         html = re.sub(r'(?<=")' + re.escape(asset) + r'(?:\?[^\"]*)?(?=")',
@@ -285,6 +285,10 @@ def serve_css():
 @app.get("/dashboard.js")
 def serve_js():
     return FileResponse(os.path.join(_HERE, 'dashboard.js'), media_type="application/javascript", headers={'Cache-Control': 'no-cache'})
+
+@app.get("/sync-playback.js")
+def serve_sync_playback():
+    return FileResponse(os.path.join(_HERE, 'sync-playback.js'), media_type="application/javascript", headers={'Cache-Control': 'no-cache'})
 
 @app.get("/api/analyze/default")
 async def analyze_default():
@@ -524,6 +528,15 @@ async def serve_legacy_clip(filename: str):
         if os.path.isfile(clip_path):
             return FileResponse(clip_path, media_type="video/mp4")
     raise HTTPException(status_code=404, detail=f"Clip not found: {filename}")
+
+@app.get("/api/video/full")
+async def serve_full_video(url: str):
+    """Serve the already-downloaded source video for synchronized chart playback."""
+    video_id = URL_TO_ID.get(url, "custom")
+    video_path = os.path.join(OUT_DIRS[video_id], "video_full.mp4")
+    if not os.path.isfile(video_path):
+        raise HTTPException(status_code=404, detail="Analyze this video before opening synchronized playback.")
+    return FileResponse(video_path, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})
 
 @app.get("/api/gesture/results")
 async def get_gesture_results(url: str = None, segments: str = None):
