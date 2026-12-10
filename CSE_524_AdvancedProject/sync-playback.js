@@ -3,8 +3,8 @@ const syncPlaybackState = {chart:null, animation:null, min:0, max:0, open:false}
 
 const syncPlayheadPlugin = {
   id:'syncPlayhead',
-  afterDatasetsDraw(chart,args,options) {
-    const time=Number(options.time);
+  afterDatasetsDraw(chart) {
+    const time=Number(chart.$syncPlayheadTime);
     if(!Number.isFinite(time) || !chart.scales.x)return;
     const x=chart.scales.x.getPixelForValue(time),area=chart.chartArea;
     if(x<area.left || x>area.right)return;
@@ -98,6 +98,7 @@ function openSynchronizedGraph(kind,vid,segIdx=null) {
         yCount:{position:'right',beginAtZero:true,display:Boolean(source.options?.scales?.yCount?.display),title:{display:true,text:'Hand count',color:'#d1cebd'},ticks:{color:'#bbb8aa',precision:0},grid:{drawOnChartArea:false},min:sourceCount?.min,max:sourceCount?.max}
       }}
   });
+  syncPlaybackState.chart.$syncPlayheadTime=context.min;
   renderSyncMetricControls(syncPlaybackState.chart);
   modal.classList.add('open');document.body.classList.add('modal-open');
   video.onloadedmetadata=()=>{video.currentTime=Math.min(context.max,Math.max(context.min,context.min+.01));video.play().catch(()=>{});};
@@ -116,7 +117,7 @@ function updateSynchronizedPlayhead() {
   if(!syncPlaybackState.open||!syncPlaybackState.chart)return;
   const video=document.getElementById('syncVideo'),time=video.currentTime;
   if(time>syncPlaybackState.max){video.pause();video.currentTime=syncPlaybackState.max;}
-  syncPlaybackState.chart.options.plugins.syncPlayhead.time=Math.min(syncPlaybackState.max,Math.max(syncPlaybackState.min,video.currentTime));
+  syncPlaybackState.chart.$syncPlayheadTime=Math.min(syncPlaybackState.max,Math.max(syncPlaybackState.min,video.currentTime));
   syncPlaybackState.chart.draw();
   document.getElementById('syncTime').textContent=`${formatVideoTimestamp(video.currentTime)} / ${formatVideoTimestamp(syncPlaybackState.max)}`;
 }
