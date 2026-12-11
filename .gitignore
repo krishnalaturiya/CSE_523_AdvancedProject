@@ -3,3 +3,5 @@ mediapipe_env/
 __pycache__/
 *.pyc
 .env
+LaughLab-Portable-Cache*.tar.gz
+LaughLab-Portable-Cache*.tar.gz.sha256
