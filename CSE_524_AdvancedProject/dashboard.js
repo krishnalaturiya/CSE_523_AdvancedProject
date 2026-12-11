@@ -87,6 +87,7 @@ function switchTab(n) {
   document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));
   document.getElementById(`panel-${n}`).classList.add("active");
   document.getElementById(`tab-btn-${n}`).classList.add("active");
+  window.updateCombinedViewButton?.();
 }
 
 window.addEventListener("DOMContentLoaded",()=>{
@@ -190,6 +191,7 @@ function renderAll(vid,data) {
     renderPunchlineTable(vid,data.punchline_analysis);
     segs.forEach((seg,i)=>{renderSegHeatmap(vid,i,seg,PART_COLORS[i%PART_COLORS.length]);renderEventsTable(vid,i,seg.laugh_events,data.punchline_analysis,seg.start_s);});
   } else { loadPunchlineData(vid); }
+  window.updateCombinedViewButton?.();
 }
 
 // ── Charts ───────────────────────────────────────────────────────────────────

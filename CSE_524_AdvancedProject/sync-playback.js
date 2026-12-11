@@ -30,10 +30,44 @@ function synchronizedVideoUrl(vid) {
   return `${API_BASE}/api/video/full?${new URLSearchParams({url:videoUrl(vid)})}`;
 }
 
+function updateCombinedViewButton() {
+  const button=document.getElementById('combined-view-button');
+  if(!button)return;
+  const vid=activeGestureVideo;
+  button.hidden=!(analyzedVideos.has(vid)&&charts[vid]?.heatmap&&gestureByVideo[vid]&&gestureCharts.overview);
+}
+
+function normalizeCombinedDataset(dataset,overrides={}) {
+  const finite=(dataset.data||[]).map(point=>point?.y).filter(Number.isFinite);
+  const min=finite.length?Math.min(...finite):0,max=finite.length?Math.max(...finite):0,range=max-min;
+  return {
+    label:overrides.label||dataset.label,metricKey:dataset.metricKey,
+    metricUnit:overrides.metricUnit||dataset.metricUnit||'Raw value',group:overrides.group||'Movement',
+    data:(dataset.data||[]).map(point=>{
+      if(!point||typeof point!=='object')return point;
+      const rawValue=Number.isFinite(point.y)?point.y:null;
+      return {...point,rawValue,y:rawValue!==null?(range>0?(rawValue-min)/range*100:0):null};
+    }),
+    borderColor:overrides.borderColor||dataset.borderColor,backgroundColor:'transparent',borderWidth:2,
+    spanGaps:false,tension:Number(dataset.tension)||0,stepped:false,fill:false,pointRadius:0,pointHitRadius:8,
+    hidden:false,yAxisID:'y',isCombined:true,noVariation:finite.length>0&&range===0,rawMin:min,rawMax:max
+  };
+}
+
+function combinedSynchronizedSource(vid) {
+  const audience=charts[vid]?.heatmap,movement=vid===activeGestureVideo?gestureCharts.overview:null;
+  if(!audience||!movement)return null;
+  const audienceDataset=normalizeCombinedDataset(audience.data.datasets[0],{label:'Audience Reaction',metricUnit:'Audience response %',group:'Audience reaction',borderColor:'#f472b6'});
+  const movementDatasets=movement.data.datasets.map(dataset=>normalizeCombinedDataset(dataset,{group:'Movement'}));
+  const min=Number(audience.options?.scales?.x?.min),max=Number(audience.options?.scales?.x?.max);
+  return {data:{datasets:[audienceDataset,...movementDatasets]},options:{scales:{x:{min,max},y:{beginAtZero:true,min:0,max:100,title:{text:'Relative activity within this video (0–100%)'}}}}};
+}
+
 function syncGraphSource(kind,vid,segIdx) {
   if(kind==='audience-overview')return charts[vid]?.heatmap||null;
   if(kind==='movement-overview')return vid===activeGestureVideo?gestureCharts.overview||null:null;
   if(kind==='movement-segment')return charts[vid]?.gestureSegs?.[`${vid}_${segIdx}`]||null;
+  if(kind==='combined-overview')return combinedSynchronizedSource(vid);
   return null;
 }
 
@@ -48,28 +82,39 @@ function syncGraphContext(kind,vid,segIdx,source) {
   if(!Number.isFinite(min)||!Number.isFinite(max)||max<=min)return null;
   if(kind==='audience-overview')return {title:'Audience Reaction with Video',subtitle:'The playhead follows audience response on the original timeline.',min,max,ranges:allSegments.map(item=>({label:item.label,start:Number(item.start_s),end:Number(item.end_s)})),plugin:'audienceTimelineSegments'};
   if(kind==='movement-overview')return {title:'Movement with Video',subtitle:'Selected movement metrics follow the original video timeline.',min,max,ranges:gestureByVideo[vid]?.segment_ranges||[],plugin:'gestureSegments'};
+  if(kind==='combined-overview')return {title:'Audience and Movement Together',subtitle:'Relative activity compares each metric from its lowest to highest observed value in this video. Tooltips retain the original raw values.',min,max,ranges:allSegments.map(item=>({label:item.label,start:Number(item.start_s),end:Number(item.end_s)})),plugin:'audienceTimelineSegments',combined:true};
   return {title:`${segment?.label||`Performance ${segIdx+1}`} Movement with Video`,subtitle:'Click the chart to seek to that moment in the performance.',min,max,ranges:segment?[{label:segment.label,start:min,end:max}]:[],plugin:'gestureSegments'};
 }
 
 function cloneSynchronizedDatasets(source) {
   return source.data.datasets.map((dataset,index)=>({
-    label:dataset.label,metricKey:dataset.metricKey,metricUnit:dataset.metricUnit,
+    label:dataset.label,metricKey:dataset.metricKey,metricUnit:dataset.metricUnit,group:dataset.group,
+    isCombined:Boolean(dataset.isCombined),noVariation:Boolean(dataset.noVariation),
     data:(dataset.data||[]).map(point=>point&&typeof point==='object'?{...point}:point),
     borderColor:dataset.borderColor,backgroundColor:dataset.backgroundColor||'transparent',
     borderWidth:Math.max(2,Number(dataset.borderWidth)||1.5),spanGaps:Boolean(dataset.spanGaps),
     tension:Number(dataset.tension)||0,stepped:dataset.stepped||false,fill:Boolean(dataset.fill),
-    pointRadius:0,pointHitRadius:8,hidden:!source.isDatasetVisible(index),yAxisID:dataset.yAxisID||'y'
+    pointRadius:0,pointHitRadius:8,hidden:typeof source.isDatasetVisible==='function'?!source.isDatasetVisible(index):Boolean(dataset.hidden),yAxisID:dataset.yAxisID||'y'
   }));
 }
 
 function renderSyncMetricControls(chart) {
   const controls=document.getElementById('syncMetricControls');controls.innerHTML='';
-  chart.data.datasets.forEach((dataset,index)=>{
-    const label=document.createElement('label');label.className='sync-metric-option';
-    const input=document.createElement('input');input.type='checkbox';input.checked=chart.isDatasetVisible(index);
-    input.addEventListener('change',()=>{chart.setDatasetVisibility(index,input.checked);chart.update('none');});
-    const color=document.createElement('span');color.className='gesture-color';color.style.background=dataset.borderColor;
-    label.append(input,color,document.createTextNode(dataset.label||`Series ${index+1}`));controls.appendChild(label);
+  const grouped=chart.data.datasets.some(dataset=>dataset.group);
+  const groups=grouped?[...new Set(chart.data.datasets.map(dataset=>dataset.group||'Metrics'))]:[''];
+  groups.forEach(group=>{
+    const wrapper=document.createElement('div');wrapper.className=grouped?'sync-metric-group':'sync-metric-group ungrouped';
+    if(grouped){const heading=document.createElement('strong');heading.textContent=group;wrapper.appendChild(heading);}
+    const options=document.createElement('div');options.className='sync-metric-group-options';
+    chart.data.datasets.forEach((dataset,index)=>{
+      if(grouped&&(dataset.group||'Metrics')!==group)return;
+      const label=document.createElement('label');label.className='sync-metric-option';
+      const input=document.createElement('input');input.type='checkbox';input.checked=chart.isDatasetVisible(index);
+      input.addEventListener('change',()=>{chart.setDatasetVisibility(index,input.checked);chart.update('none');});
+      const color=document.createElement('span');color.className='gesture-color';color.style.background=dataset.borderColor;
+      label.append(input,color,document.createTextNode(dataset.label||`Series ${index+1}`));options.appendChild(label);
+    });
+    wrapper.appendChild(options);controls.appendChild(wrapper);
   });
   controls.hidden=chart.data.datasets.length<2;
 }
@@ -87,15 +132,20 @@ function openSynchronizedGraph(kind,vid,segIdx=null) {
   syncPlaybackState.min=context.min;syncPlaybackState.max=context.max;syncPlaybackState.open=true;
   const pluginOptions={syncPlayhead:{time:context.min}};pluginOptions[context.plugin]={ranges:context.ranges};
   const sourceY=source.scales?.y,sourceCount=source.scales?.yCount;
+  const tooltipCallbacks=context.combined?{
+    title:items=>formatVideoTimestamp(items[0]?.parsed.x),
+    label:item=>`${item.dataset.label}: ${Number.isFinite(item.parsed.y)?fmt(item.parsed.y,1)+'% relative activity':'Unavailable'}`,
+    afterLabel:item=>item.raw?.rawValue==null?'Raw value: unavailable':[`Raw value: ${fmt(item.raw.rawValue,4)}${item.dataset.metricUnit?` · ${item.dataset.metricUnit}`:''}`,item.dataset.noVariation?'No variation in this video.':''] .filter(Boolean)
+  }:{title:items=>formatVideoTimestamp(items[0]?.parsed.x),label:item=>`${item.dataset.label}: ${Number.isFinite(item.parsed.y)?fmt(item.parsed.y,4):'Unavailable'}`};
   syncPlaybackState.chart=new Chart(document.getElementById('syncChart').getContext('2d'),{
     type:'line',data:{datasets:cloneSynchronizedDatasets(source)},
     options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'nearest',intersect:false},
       onClick:(event,items,chart)=>seekSynchronizedVideo(chart.scales.x.getValueForPixel(event.x)),
-      plugins:{legend:{display:false},tooltip:{callbacks:{title:items=>formatVideoTimestamp(items[0]?.parsed.x),label:item=>`${item.dataset.label}: ${Number.isFinite(item.parsed.y)?fmt(item.parsed.y,4):'Unavailable'}`}},...pluginOptions},
+      plugins:{legend:{display:false},tooltip:{callbacks:tooltipCallbacks},...pluginOptions},
       scales:{
         x:{type:'linear',min:context.min,max:context.max,title:{display:true,text:'Original video time',color:'#d1cebd'},ticks:{color:'#bbb8aa',callback:value=>formatVideoTimestamp(value)},grid:{color:'#2b2b26'}},
-        y:{beginAtZero:source.options?.scales?.y?.beginAtZero!==false,min:sourceY?.min,max:sourceY?.max,title:{display:true,text:source.options?.scales?.y?.title?.text||'Value',color:'#d1cebd'},ticks:{color:'#bbb8aa'},grid:{color:'#2b2b26'}},
-        yCount:{position:'right',beginAtZero:true,display:Boolean(source.options?.scales?.yCount?.display),title:{display:true,text:'Hand count',color:'#d1cebd'},ticks:{color:'#bbb8aa',precision:0},grid:{drawOnChartArea:false},min:sourceCount?.min,max:sourceCount?.max}
+        y:{beginAtZero:source.options?.scales?.y?.beginAtZero!==false,min:context.combined?0:sourceY?.min,max:context.combined?100:sourceY?.max,title:{display:true,text:source.options?.scales?.y?.title?.text||'Value',color:'#d1cebd'},ticks:{color:'#bbb8aa',callback:context.combined?value=>`${value}%`:undefined},grid:{color:'#2b2b26'}},
+        yCount:{position:'right',beginAtZero:true,display:!context.combined&&Boolean(source.options?.scales?.yCount?.display),title:{display:true,text:'Hand count',color:'#d1cebd'},ticks:{color:'#bbb8aa',precision:0},grid:{drawOnChartArea:false},min:sourceCount?.min,max:sourceCount?.max}
       }}
   });
   syncPlaybackState.chart.$syncPlayheadTime=context.min;
